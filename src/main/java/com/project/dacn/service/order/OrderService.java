@@ -12,6 +12,7 @@ import com.project.dacn.dto.response.order.OrderResponse;
 import com.project.dacn.entity.order.Order;
 import com.project.dacn.entity.order.OrderItem;
 import com.project.dacn.entity.payment.Payment;
+import com.project.dacn.integration.shipping.ghn.GhnAutoAdvanceService;
 import com.project.dacn.integration.shipping.ghn.GhnClient;
 import com.project.dacn.integration.shipping.ghn.GhnStatusMapper;
 import com.project.dacn.integration.shipping.ghn.dto.GhnCreateOrderRequest;
@@ -21,6 +22,8 @@ import com.project.dacn.repository.order.OrderRepository;
 import com.project.dacn.repository.payment.PaymentRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -48,6 +51,13 @@ public class OrderService {
     private final VariantRepository variantRepository;
     private final PaymentRepository paymentRepository;
     private final GhnClient ghnClient;
+
+    private ObjectProvider<GhnAutoAdvanceService> ghnAutoAdvance;
+
+    @Autowired
+    public void setGhnAutoAdvance(ObjectProvider<GhnAutoAdvanceService> ghnAutoAdvance) {
+        this.ghnAutoAdvance = ghnAutoAdvance;
+    }
 
     public PageResponse<OrderResponse> list(Long customerId, OrderStatus status, String q,
                                             Instant createdAfter, Pageable pageable) {
@@ -130,6 +140,12 @@ public class OrderService {
                 order, payment, items, Math.max(500, units * 500));
         GhnClient.CreatedOrder created = ghnClient.createOrder(ghnRequest);
         order.setGhnOrderCode(created.orderCode());
+        if (ghnAutoAdvance != null) {
+            GhnAutoAdvanceService autoAdvance = ghnAutoAdvance.getIfAvailable();
+            if (autoAdvance != null) {
+                autoAdvance.schedule(orderId, created.orderCode());
+            }
+        }
         return responseAssembler.toResponse(order);
     }
 

@@ -123,6 +123,21 @@ class StaffOrderShipTest {
     }
 
     @Test
+    void shipSchedulesAutomaticGhnProgress() {
+        com.project.dacn.integration.shipping.ghn.GhnAutoAdvanceService autoAdvance =
+                org.mockito.Mockito.mock(com.project.dacn.integration.shipping.ghn.GhnAutoAdvanceService.class);
+        org.springframework.beans.factory.ObjectProvider<com.project.dacn.integration.shipping.ghn.GhnAutoAdvanceService> provider =
+                org.mockito.Mockito.mock(org.springframework.beans.factory.ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(autoAdvance);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "ghnAutoAdvance", provider);
+        when(ghnClient.createOrder(any())).thenReturn(new GhnClient.CreatedOrder("GHN-AUTO", new BigDecimal("22000")));
+
+        service.shipOrder(order.getOrderId(), null);
+
+        verify(autoAdvance).schedule(order.getOrderId(), "GHN-AUTO");
+    }
+
+    @Test
     void nonConfirmedOrderIsRejected() {
         order.setStatus(OrderStatus.SHIPPING);
         orderRepository.saveAndFlush(order);
