@@ -8,5 +8,5 @@ public record VariantUpdateRequest(
         String sku,
         @PositiveOrZero BigDecimal price,
         @PositiveOrZero Integer stock,
-        Boolean deleted) {
+        @PositiveOrZero Long expectedStockRevision) {
 }

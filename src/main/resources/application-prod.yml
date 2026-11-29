@@ -1,5 +1,26 @@
 spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
   jpa:
-    show-sql: true
+    show-sql: false
   flyway:
     enabled: true
+    # The shared database history can contain dev-only repeatables (for example
+    # the swagger seed). Ignore missing repeatables instead of failing startup.
+    ignore-migration-patterns: "repeatable:missing"
+
+app:
+  auth:
+    cookie-secure: true
+    # Vercel frontend + separate API domain. Override to Strict when both are
+    # served from one registrable domain (or behind a same-origin proxy).
+    cookie-same-site: None
+
+# API docs are for local development only.
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

@@ -29,12 +29,9 @@ public class RefreshToken extends BaseEntity {
     private String tokenId;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "user_id", referencedColumnName = "user_id",
+    @JoinColumn(name = "user_id", referencedColumnName = "id",
             foreignKey = @ForeignKey(name = "fk_refresh_tokens_user"))
     private User user;
-
-    @Column(name = "token_hash", nullable = false, unique = true)
-    private String tokenHash;
 
     @Column(name = "token_expires_at", nullable = false)
     private Instant expiresAt;
@@ -42,6 +39,9 @@ public class RefreshToken extends BaseEntity {
     @Column(name = "token_revoked", nullable = false)
     @lombok.Builder.Default
     private Boolean revoked = false;
+
+    @Column(name = "replaced_by_token_id")
+    private String replacedByTokenId;
 
     @Column(name = "token_user_agent")
     private String userAgent;
@@ -57,5 +57,10 @@ public class RefreshToken extends BaseEntity {
     @Override
     protected void setBusinessId(String businessId) {
         this.tokenId = businessId;
+    }
+
+    @Override
+    protected String getBusinessIdPrefix() {
+        return "RT";
     }
 }

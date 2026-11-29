@@ -1,8 +1,11 @@
 package com.project.dacn.entity.auth;
 
+import com.project.dacn.common.util.BusinessId;
 import com.project.dacn.entity.BaseEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -10,6 +13,9 @@ import lombok.Setter;
 import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.NaturalId;
 import org.hibernate.annotations.SQLRestriction;
+
+import java.util.ArrayList;
+import java.util.List;
 
 @Getter
 @Setter
@@ -41,6 +47,10 @@ public class Role extends BaseEntity {
     @lombok.Builder.Default
     private Boolean deleted = false;
 
+    /** Inverse side of {@link RolePermission#getRole()}; read-only. */
+    @OneToMany(mappedBy = "role", fetch = FetchType.LAZY)
+    private List<RolePermission> permissions = new ArrayList<>();
+
     @Override
     protected String getBusinessId() {
         return roleId;
@@ -49,5 +59,15 @@ public class Role extends BaseEntity {
     @Override
     protected void setBusinessId(String businessId) {
         this.roleId = businessId;
+    }
+
+    @Override
+    protected String getBusinessIdPrefix() {
+        return "ROLE";
+    }
+
+    @Override
+    protected String buildBusinessId() {
+        return BusinessId.of("ROLE", code);
     }
 }
