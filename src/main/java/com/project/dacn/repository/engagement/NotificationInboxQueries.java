@@ -121,6 +121,18 @@ public class NotificationInboxQueries {
                     OR (:companyEligible AND recipient_scope = 'COMPANY'))
             """;
 
+    private static final String MARK_ALL_READ_SQL = """
+            UPDATE notifications
+               SET notification_status = 'READ',
+                   updated_at = clock_timestamp()
+             WHERE user_id = :userId
+               AND is_deleted = false
+               AND notification_status = 'UNREAD'
+               AND (recipient_scope IS NULL
+                    OR recipient_scope = 'CUSTOMER'
+                    OR (:companyEligible AND recipient_scope = 'COMPANY'))
+            """;
+
     private static final String SOFT_DELETE_SQL = """
             UPDATE notifications
                SET is_deleted = true,
@@ -221,6 +233,14 @@ public class NotificationInboxQueries {
                 new MapSqlParameterSource()
                         .addValue("userId", userId)
                         .addValue("notificationId", notificationId)
+                        .addValue("companyEligible", companyEligible));
+    }
+
+    /** Returns the number of eligible visible owned UNREAD rows changed to READ. */
+    public int markAllRead(long userId, boolean companyEligible) {
+        return jdbc.update(MARK_ALL_READ_SQL,
+                new MapSqlParameterSource()
+                        .addValue("userId", userId)
                         .addValue("companyEligible", companyEligible));
     }
 

@@ -197,6 +197,30 @@ class NotificationControllerTest {
     }
 
     @Test
+    void patchReadAllReturnsCountEnvelopeAndNoStore() throws Exception {
+        when(service.markAll("USR_1")).thenReturn(new NotificationCountResponse(0L, 11L));
+
+        mockMvc.perform(patch(PATH + "/read-all").with(principal()))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.unreadCount").value(0))
+                .andExpect(jsonPath("$.data.revision").value(11))
+                .andExpect(jsonPath("$.data").value(aMapWithSize(2)));
+
+        verify(service).markAll("USR_1");
+    }
+
+    @Test
+    void readAllRejectsAnonymousRequest() throws Exception {
+        mockMvc.perform(patch(PATH + "/read-all"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value(401));
+
+        verifyNoInteractions(service);
+    }
+
+    @Test
     void patchRejectsUnsupportedBodies() throws Exception {
         for (String body : List.of(
                 "{}",

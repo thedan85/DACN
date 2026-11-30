@@ -58,6 +58,12 @@ public class NotificationController {
         return noStore(ApiResponse.ok(service.markRead(principalId(auth), notificationId)));
     }
 
+    @PatchMapping("/read-all")
+    public ResponseEntity<ApiResponse<NotificationCountResponse>> markAll(
+            Authentication auth) {
+        return noStore(ApiResponse.ok(service.markAll(principalId(auth))));
+    }
+
     @DeleteMapping("/{notificationId}")
     public ResponseEntity<ApiResponse<NotificationCountResponse>> delete(
             Authentication auth,

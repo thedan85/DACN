@@ -123,6 +123,37 @@ class NotificationMutationPostgresTest {
     }
 
     @Test
+    void markAllReadMarksEveryVisibleUnreadRowAndAdvancesRevisionOnce() throws SQLException {
+        String first = insertUnread(CUSTOMER, "CUSTOMER", "read-all-first");
+        String second = insertUnread(CUSTOMER, "CUSTOMER", "read-all-second");
+        String foreign = insertUnread(OTHER, "CUSTOMER", "read-all-foreign");
+
+        NotificationCountResponse response = mutation.service.markAll(CUSTOMER);
+
+        assertThat(response.unreadCount()).isZero();
+        assertThat(response.revision()).isEqualTo(11);
+        assertThat(revision(CUSTOMER)).isEqualTo(11);
+        assertThat(h.scalarLongDirect("select count(*) from notifications where notification_id in ('"
+                + first + "', '" + second + "') and notification_status = 'READ' and is_deleted = false"))
+                .isEqualTo(2);
+        assertThat(h.scalarLongDirect("select count(*) from notifications where notification_id = '"
+                + foreign + "' and notification_status = 'UNREAD'")).isEqualTo(1);
+    }
+
+    @Test
+    void secondMarkAllIsNoopWithoutAnotherRevision() throws SQLException {
+        insertUnread(CUSTOMER, "CUSTOMER", "read-all-twice");
+
+        NotificationCountResponse first = mutation.service.markAll(CUSTOMER);
+        NotificationCountResponse second = mutation.service.markAll(CUSTOMER);
+
+        assertThat(first.revision()).isEqualTo(11);
+        assertThat(second.revision()).isEqualTo(11);
+        assertThat(second.unreadCount()).isZero();
+        assertThat(revision(CUSTOMER)).isEqualTo(11);
+    }
+
+    @Test
     void readAfterDeleteIsNotFound() throws SQLException {
         String id = insertUnread(CUSTOMER, "CUSTOMER", "read-after-delete");
         mutation.service.delete(CUSTOMER, id);

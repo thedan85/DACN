@@ -117,6 +117,21 @@ public class NotificationInboxService {
         });
     }
 
+    /** Owned bulk READ mutation; the revision advances once only when rows changed. */
+    public NotificationCountResponse markAll(String principalBusinessId) {
+        return writeTx.execute(status -> {
+            Projection projection = queries.lockProjection(principalBusinessId);
+            if (projection.userId() == null) {
+                throw new ResourceNotFoundException("notification not found");
+            }
+            if (queries.markAllRead(projection.userId(), projection.companyEligible()) > 0) {
+                queries.incrementInboxRevision(projection.userId());
+            }
+            MutationState state = queries.mutationState(projection.userId(), projection.companyEligible());
+            return new NotificationCountResponse(state.unreadCount(), state.revision());
+        });
+    }
+
     /** Owned soft-delete mutation; repeating it on an owned row is a no-op. */
     public NotificationCountResponse delete(String principalBusinessId, String notificationId) {
         return writeTx.execute(status -> {
