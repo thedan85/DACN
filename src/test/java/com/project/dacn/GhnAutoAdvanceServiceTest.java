@@ -31,7 +31,7 @@ class GhnAutoAdvanceServiceTest {
     OrderService orderService;
 
     @Test
-    void schedulesPickedThenDeliveredThreeSecondsApart() {
+    void schedulesPickedThenDeliveredTenSecondsApart() {
         @SuppressWarnings("unchecked")
         ScheduledFuture<?> future = mock(ScheduledFuture.class);
         org.mockito.Mockito.doReturn(future).when(scheduler)
@@ -46,9 +46,9 @@ class GhnAutoAdvanceServiceTest {
         verify(scheduler, org.mockito.Mockito.times(2)).schedule(tasks.capture(), times.capture());
         assertThat(times.getAllValues()).hasSize(2);
         assertThat(Duration.between(before, times.getAllValues().get(0)))
-                .isGreaterThan(Duration.ofSeconds(2)).isLessThan(Duration.ofSeconds(5));
+                .isGreaterThan(Duration.ofSeconds(9)).isLessThan(Duration.ofSeconds(12));
         assertThat(Duration.between(times.getAllValues().get(0), times.getAllValues().get(1)))
-                .isEqualTo(Duration.ofSeconds(3));
+                .isEqualTo(Duration.ofSeconds(10));
 
         List<Runnable> scheduled = tasks.getAllValues();
         scheduled.get(0).run();

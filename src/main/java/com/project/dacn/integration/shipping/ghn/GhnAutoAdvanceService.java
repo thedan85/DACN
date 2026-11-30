@@ -19,7 +19,9 @@ import java.time.Instant;
 @Profile("!test")
 public class GhnAutoAdvanceService {
 
-    private static final Duration STEP = Duration.ofSeconds(3);
+    // Long enough for the notification relay, realtime signal and a browser
+    // refetch to show each state before the next one lands.
+    private static final Duration STEP = Duration.ofSeconds(10);
 
     private final TaskScheduler scheduler;
     private final OrderService orderService;
