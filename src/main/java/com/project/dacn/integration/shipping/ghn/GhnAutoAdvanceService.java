@@ -40,6 +40,6 @@ public class GhnAutoAdvanceService {
                 now.plus(STEP));
         scheduler.schedule(
                 () -> orderService.applyGhnEvent(ghnOrderCode, orderId, GhnStatusMapper.Event.DELIVERED),
-                now.plus(STEP.multipliedBy(2)));
+                now.plus(STEP.multipliedBy(3)));
     }
 }
