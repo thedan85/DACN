@@ -153,7 +153,10 @@ public class PaymentService {
             throw new IllegalArgumentException(
                     "payment is not a VIETQR payment: " + payment.getMethod());
         }
-        var result = settlementService.settle(orderId, payment.getAmount(), true, null);
+        // Manual staff confirmation has no provider reference; the synthetic
+        // one keeps the shared settlement rule that a success needs evidence.
+        var result = settlementService.settle(orderId, payment.getAmount(), true,
+                "STAFF_CONFIRM_" + orderId);
         if (result == PaymentSettlementService.Result.NOT_FOUND) {
             throw new ResourceNotFoundException("payment not found: " + orderId);
         }

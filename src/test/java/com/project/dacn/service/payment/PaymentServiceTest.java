@@ -55,7 +55,6 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -446,7 +445,7 @@ class PaymentServiceTest {
                 PaymentMethod.VIETQR, PaymentStatus.CONFIRMED, "150000.00");
         when(paymentRepository.findByOrder_OrderId("ORD_1")).thenReturn(Optional.of(pending));
         when(settlementService.settle(eq("ORD_1"), eq(new BigDecimal("150000.00")),
-                eq(true), isNull())).thenReturn(PaymentSettlementService.Result.SETTLED);
+                eq(true), eq("STAFF_CONFIRM_ORD_1"))).thenReturn(PaymentSettlementService.Result.SETTLED);
         when(paymentRepository.findWithOrderByOrder_OrderId("ORD_1"))
                 .thenReturn(Optional.of(confirmed));
 
@@ -465,7 +464,7 @@ class PaymentServiceTest {
                 PaymentStatus.REFUND_REQUIRED, "10000.00");
         when(paymentRepository.findByOrder_OrderId("ORD_1")).thenReturn(Optional.of(pending));
         when(settlementService.settle(eq("ORD_1"), eq(new BigDecimal("10000.00")),
-                eq(true), isNull())).thenReturn(PaymentSettlementService.Result.REFUND_REQUIRED);
+                eq(true), eq("STAFF_CONFIRM_ORD_1"))).thenReturn(PaymentSettlementService.Result.REFUND_REQUIRED);
         when(paymentRepository.findWithOrderByOrder_OrderId("ORD_1"))
                 .thenReturn(Optional.of(refund));
 
@@ -480,7 +479,7 @@ class PaymentServiceTest {
                 PaymentStatus.CONFIRMED, "10000.00");
         when(paymentRepository.findByOrder_OrderId("ORD_1")).thenReturn(Optional.of(confirmed));
         when(settlementService.settle(eq("ORD_1"), eq(new BigDecimal("10000.00")),
-                eq(true), isNull())).thenReturn(PaymentSettlementService.Result.ALREADY_SETTLED);
+                eq(true), eq("STAFF_CONFIRM_ORD_1"))).thenReturn(PaymentSettlementService.Result.ALREADY_SETTLED);
         when(paymentRepository.findWithOrderByOrder_OrderId("ORD_1"))
                 .thenReturn(Optional.of(confirmed));
 
