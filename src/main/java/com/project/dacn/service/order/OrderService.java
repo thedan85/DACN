@@ -119,6 +119,12 @@ public class OrderService {
     public OrderResponse shipOrder(String orderId, ShipOrderRequest request) {
         Order order = orderRepository.findWithLockByOrderId(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("order not found: " + orderId));
+        if (StringUtils.hasText(order.getGhnOrderCode())
+                && (order.getStatus() == OrderStatus.CONFIRMED
+                    || order.getStatus() == OrderStatus.SHIPPING
+                    || order.getStatus() == OrderStatus.COMPLETED)) {
+            return responseAssembler.toResponse(order);
+        }
         if (order.getStatus() != OrderStatus.CONFIRMED) {
             throw new InvalidOrderStateException("order is not confirmed: " + order.getStatus());
         }
@@ -213,6 +219,7 @@ public class OrderService {
             return;
         }
         order.setStatus(OrderStatus.SHIPPING);
+        orderLifecycleService.recordShipmentStatus(order, payment);
     }
 
     private void moveToCompleted(Order order) {
@@ -231,6 +238,7 @@ public class OrderService {
             return;
         }
         order.setStatus(OrderStatus.COMPLETED);
+        orderLifecycleService.recordShipmentStatus(order, payment);
     }
 
     private void cancelFromGhn(Order order, boolean allowFromCompleted) {

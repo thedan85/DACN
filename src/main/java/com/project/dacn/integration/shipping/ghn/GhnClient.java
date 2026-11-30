@@ -21,6 +21,7 @@ import tools.jackson.databind.json.JsonMapper;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
+import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Slf4j
@@ -116,16 +117,55 @@ public class GhnClient implements ShippingProvider {
                     .retrieve()
                     .body(GhnCreateOrderResponse.class);
             if (response == null || response.code() == null || response.code() != 200
-                    || response.data() == null || response.data().orderCode() == null) {
+                    || response.data() == null || !StringUtils.hasText(response.data().orderCode())) {
+                if (response == null || uncertainBooking(response.code(), response.message())
+                        || (response.code() != null && response.code() == 200)) {
+                    return recoverBooking(request.clientOrderCode(),
+                            new ShippingException("GHN returned no confirmed booking"));
+                }
                 throw new ShippingException("GHN: " + (response == null ? "empty response" : response.message()));
             }
             log.info("Created GHN order {} with fee {}", response.data().orderCode(), response.data().totalFee());
             return new CreatedOrder(response.data().orderCode(), response.data().totalFee());
         } catch (RestClientResponseException ex) {
+            if (uncertainBooking(ex.getStatusCode().value(), ghnErrorMessage(ex))) {
+                return recoverBooking(request.clientOrderCode(), ex);
+            }
             throw new ShippingException(ghnErrorMessage(ex), ex);
         } catch (RestClientException ex) {
-            throw new ShippingException("GHN request failed", ex);
+            return recoverBooking(request.clientOrderCode(), ex);
         }
+    }
+
+    private boolean uncertainBooking(Integer code, String message) {
+        return (code != null && (code == 409 || code == 429 || code >= 500))
+                || (message != null && message.toLowerCase(Locale.ROOT).contains("processing"));
+    }
+
+    /** A failed response does not prove GHN failed to create the shipment. Never retry POST here. */
+    private CreatedOrder recoverBooking(String clientOrderCode, RuntimeException original) {
+        if (StringUtils.hasText(clientOrderCode)) {
+            try {
+                GhnOrderDetailResponse response = ghnRestClient.get()
+                        .uri("/v2/shipping-order/detail-by-client-code?client_order_code={code}", clientOrderCode)
+                        .header("Token", properties.getToken())
+                        .header("ShopId", properties.getShopId())
+                        .retrieve()
+                        .body(GhnOrderDetailResponse.class);
+                if (response != null && Integer.valueOf(200).equals(response.code())
+                        && response.data() != null && StringUtils.hasText(response.data().orderCode())
+                        && clientOrderCode.equals(response.data().clientOrderCode())) {
+                    return new CreatedOrder(response.data().orderCode(), null);
+                }
+            } catch (RestClientException ex) {
+                // Keep the original create failure as the cause if lookup is also unavailable.
+            }
+        }
+        log.warn("GHN booking remains unconfirmed for client order {} ({})",
+                clientOrderCode, original.getClass().getSimpleName());
+        throw new ShippingException(
+                "GHN booking is unconfirmed. Wait a moment, then retry; the same order code will be reused.",
+                original);
     }
 
     /** Current GHN status code for an order. Never call inside a DB transaction. */

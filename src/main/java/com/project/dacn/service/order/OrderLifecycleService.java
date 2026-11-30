@@ -180,6 +180,17 @@ public class OrderLifecycleService {
         return responseAssembler.toResponse(order);
     }
 
+    /** The caller holds the order lock; append the shipment fact in that same transaction. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordShipmentStatus(Order order, Payment payment) {
+        OrderEventType type = switch (order.getStatus()) {
+            case SHIPPING -> OrderEventType.ORDER_SHIPPED;
+            case COMPLETED -> OrderEventType.ORDER_COMPLETED;
+            default -> throw new IllegalArgumentException("not a shipment status: " + order.getStatus());
+        };
+        append(order, payment, type, null, clock.now(), "GHN_STATUS");
+    }
+
     /** Only verified provider callbacks may enter this order-first transaction. */
     @Transactional
     public Result settleOnline(String orderId, BigDecimal amount, boolean success, String transactionId) {

@@ -9,6 +9,12 @@ import com.project.dacn.entity.identity.Customer;
 import com.project.dacn.entity.order.Order;
 import com.project.dacn.entity.order.OrderItem;
 import com.project.dacn.entity.payment.Payment;
+import com.project.dacn.entity.auth.User;
+import com.project.dacn.common.time.DatabaseClock;
+import com.project.dacn.event.OrderEvent;
+import com.project.dacn.event.OrderEventType;
+import com.project.dacn.messaging.outbox.OrderEventOutbox;
+import com.project.dacn.service.order.ReservationPolicy;
 import com.project.dacn.integration.shipping.ghn.GhnClient;
 import com.project.dacn.integration.shipping.ghn.GhnStatusMapper;
 import com.project.dacn.mapper.order.OrderMapper;
@@ -26,6 +32,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mapstruct.factory.Mappers;
 import org.mockito.Mock;
+import org.mockito.ArgumentCaptor;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
@@ -69,6 +76,9 @@ class OrderServiceGhnStatusTest {
     @Mock
     GhnClient ghnClient;
 
+    @Mock
+    OrderEventOutbox outbox;
+
     OrderMapper orderMapper = Mappers.getMapper(OrderMapper.class);
 
     PaymentMapper paymentMapper = Mappers.getMapper(PaymentMapper.class);
@@ -81,14 +91,21 @@ class OrderServiceGhnStatusTest {
 
     @BeforeEach
     void setUp() {
+        DatabaseClock clock = org.mockito.Mockito.mock(DatabaseClock.class);
+        org.mockito.Mockito.lenient().when(clock.now()).thenReturn(Instant.parse("2026-11-30T10:00:00Z"));
+        OrderLifecycleService lifecycle = new OrderLifecycleService(
+                orderRepository, paymentRepository, orderItemRepository, variantRepository,
+                org.mockito.Mockito.mock(OrderResponseAssembler.class), outbox, clock,
+                new ReservationPolicy(false, false, false));
         service = new OrderService(orderRepository,
                 org.mockito.Mockito.mock(OrderResponseAssembler.class),
-                org.mockito.Mockito.mock(OrderLifecycleService.class),
+                lifecycle,
                 orderItemRepository, variantRepository, paymentRepository, ghnClient);
 
         order = Order.builder()
                 .id(1L)
-                .customer(Customer.builder().id(7L).customerId("cust").name("C").phone("090").build())
+                .customer(Customer.builder().id(7L).customerId("cust").name("C").phone("090")
+                        .user(User.builder().id(9L).build()).build())
                 .status(OrderStatus.CONFIRMED)
                 .total(new BigDecimal("2000.00"))
                 .address("addr").recipientName("C").phone("090")
@@ -232,5 +249,26 @@ class OrderServiceGhnStatusTest {
         service.applyGhnEvent("GHN-1", null, DELIVERED);
         assertThat(order.getStatus()).isEqualTo(OrderStatus.COMPLETED);
         verifyNoInteractions(paymentRepository, variantRepository);
+    }
+
+    @Test
+    void shipmentTransitionsAppendOrderedFactsOnceForRealtimeFanout() {
+        when(orderRepository.findWithLockByGhnOrderCode("GHN-1")).thenReturn(Optional.of(order));
+        when(paymentRepository.findByOrder_OrderId("ORD_1")).thenReturn(Optional.of(payment));
+
+        service.applyGhnEvent("GHN-1", null, SHIPPING);
+        service.applyGhnEvent("GHN-1", null, SHIPPING);
+        service.applyGhnEvent("GHN-1", null, DELIVERED);
+        service.applyGhnEvent("GHN-1", null, DELIVERED);
+
+        ArgumentCaptor<OrderEvent> events = ArgumentCaptor.forClass(OrderEvent.class);
+        verify(outbox, times(2)).append(eq(1L), events.capture());
+        assertThat(events.getAllValues()).extracting(OrderEvent::eventType)
+                .containsExactly(OrderEventType.ORDER_SHIPPED, OrderEventType.ORDER_COMPLETED);
+        assertThat(events.getAllValues()).extracting(OrderEvent::orderSequence).containsExactly(1L, 2L);
+        assertThat(events.getAllValues()).extracting(OrderEvent::orderStatus)
+                .containsExactly(OrderStatus.SHIPPING, OrderStatus.COMPLETED);
+        assertThat(events.getAllValues()).extracting(OrderEvent::customerUserId).containsOnly("9");
+        assertThat(order.getEventSequence()).isEqualTo(2L);
     }
 }

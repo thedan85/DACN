@@ -14,6 +14,7 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
 import java.util.List;
+import java.io.IOException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -26,6 +27,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
 import static org.springframework.http.HttpMethod.GET;
 import static org.springframework.http.HttpMethod.POST;
 
@@ -79,6 +81,74 @@ class GhnClientTest {
                         """, MediaType.APPLICATION_JSON));
 
         assertThat(client.getOrderStatus("GHN-1")).isEqualTo("picked");
+    }
+
+    @Test
+    void timedOutCreateRecoversExistingShipmentWithoutAnotherCreate() {
+        server.expect(requestTo("https://ghn.test/shiip/public-api/v2/shipping-order/create"))
+                .andRespond(withException(new IOException("Read timed out")));
+        expectRecoveredBooking("ORD_1", "GHN-RECOVERED");
+
+        assertThat(client.createOrder(request()).orderCode()).isEqualTo("GHN-RECOVERED");
+        server.verify();
+    }
+
+    @Test
+    void processingResponseRecoversExistingShipment() {
+        server.expect(anything()).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{\"code\":429,\"message\":\"Too many request, the request is processing\"}"));
+        expectRecoveredBooking("ORD_1", "GHN-RECOVERED");
+
+        assertThat(client.createOrder(request()).orderCode()).isEqualTo("GHN-RECOVERED");
+        server.verify();
+    }
+
+    @Test
+    void processingEnvelopeRecoversExistingShipment() {
+        server.expect(anything()).andRespond(withSuccess(
+                "{\"code\":400,\"message\":\"Too many request, the request is processing\"}",
+                MediaType.APPLICATION_JSON));
+        expectRecoveredBooking("ORD_1", "GHN-RECOVERED");
+
+        assertThat(client.createOrder(request()).orderCode()).isEqualTo("GHN-RECOVERED");
+        server.verify();
+    }
+
+    @Test
+    void unavailableRecoveryPreservesOriginalFailureWithoutRetryingCreate() {
+        server.expect(anything()).andRespond(withException(new IOException("Read timed out")));
+        server.expect(anything()).andRespond(withStatus(HttpStatus.BAD_REQUEST)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{\"code\":400,\"message\":\"order not found\"}"));
+
+        assertThatThrownBy(() -> client.createOrder(request()))
+                .isInstanceOf(ShippingException.class)
+                .hasMessageContaining("GHN booking is unconfirmed")
+                .hasMessageContaining("retry");
+        server.verify();
+    }
+
+    @Test
+    void recoveryDoesNotAcceptAnotherClientOrder() {
+        server.expect(anything()).andRespond(withException(new IOException("Read timed out")));
+        expectRecoveredBooking("ORD_OTHER", "GHN-OTHER");
+
+        assertThatThrownBy(() -> client.createOrder(request()))
+                .isInstanceOf(ShippingException.class)
+                .hasMessageContaining("GHN booking is unconfirmed");
+        server.verify();
+    }
+
+    private void expectRecoveredBooking(String clientCode, String ghnCode) {
+        server.expect(requestTo("https://ghn.test/shiip/public-api/v2/shipping-order/detail-by-client-code?client_order_code=ORD_1"))
+                .andExpect(method(GET))
+                .andExpect(header("Token", "token"))
+                .andExpect(header("ShopId", "237833"))
+                .andRespond(withSuccess("""
+                        {"code":200,"message":"Success","data":{
+                          "client_order_code":"%s","order_code":"%s","status":"ready_to_pick"}}
+                        """.formatted(clientCode, ghnCode), MediaType.APPLICATION_JSON));
     }
 
     @Test

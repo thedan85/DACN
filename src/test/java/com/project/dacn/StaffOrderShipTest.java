@@ -30,6 +30,8 @@ import com.project.dacn.service.order.OrderService;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -186,14 +188,17 @@ class StaffOrderShipTest {
         assertThat(response.ghnOrderCode()).isEqualTo("GHN-1");
     }
 
-    @Test
-    void duplicateGhnCodeIsRejected() {
+    @ParameterizedTest
+    @EnumSource(value = OrderStatus.class, names = {"CONFIRMED", "SHIPPING", "COMPLETED"})
+    void duplicateShipReturnsExistingGhnBooking(OrderStatus status) {
         order.setGhnOrderCode("GHN-OLD");
+        order.setStatus(status);
         orderRepository.saveAndFlush(order);
 
-        assertThatThrownBy(() -> service.shipOrder(order.getOrderId(), null))
-                .isInstanceOf(InvalidOrderStateException.class)
-                .hasMessageContaining("order already has GHN order: GHN-OLD");
+        OrderResponse response = service.shipOrder(order.getOrderId(), null);
+
+        assertThat(response.ghnOrderCode()).isEqualTo("GHN-OLD");
+        assertThat(response.status()).isEqualTo(status);
         verify(ghnClient, never()).createOrder(any());
     }
 
