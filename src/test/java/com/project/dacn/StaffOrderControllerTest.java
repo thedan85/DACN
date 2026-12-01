@@ -133,7 +133,7 @@ class StaffOrderControllerTest {
         when(service.shipOrder("ORD_1", null)).thenThrow(new ShippingException("GHN: bad ward"));
         mockMvc.perform(post("/api/v1/staff/orders/ORD_1/ship"))
                 .andExpect(status().isBadGateway())
-                .andExpect(jsonPath("$.message").value("GHN: bad ward"));
+                .andExpect(jsonPath("$.message").value("Shipping provider unavailable"));
     }
 
     private OrderResponse order(OrderStatus status) {

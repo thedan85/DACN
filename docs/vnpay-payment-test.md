@@ -24,38 +24,36 @@ Sửa `VNPAY_RETURN_URL`, `VNPAY_IPN_URL` trong `.env` và IPN URL trên dashboa
 
 Link dasboard vnpay: https://sandbox.vnpayment.vn/vnpaygw-sit-testing/user/login
 Tên đang nhập: 0w0tahp@gmail.com
-Password: Changeme123!
+Password: <xem trong secret manager>
 
 Vào mục **Cấu hình IPN URL** → **Sửa** → dán IPN URL mới → **Cập nhật**.
 
 
 
-File .env:
+File `.env` (giá trị thật chỉ nằm trong secret manager / config vars — **không commit**):
 
 ```text
-SPRING_DATASOURCE_URL=jdbc:postgresql://aws-0-ap-southeast-2.pooler.supabase.com:5432/postgres?sslmode=require
-SPRING_DATASOURCE_USERNAME=postgres.wdnewfdxkzbnarkvpqnm
-SPRING_DATASOURCE_PASSWORD=matkhausupabase
+SPRING_DATASOURCE_URL=<jdbc-url>
+SPRING_DATASOURCE_USERNAME=<db-user>
+SPRING_DATASOURCE_PASSWORD=<db-password>
 SPRING_PROFILES_ACTIVE=dev
 
-
-CLOUDINARY_CLOUD_NAME=ibk3z2nt
-CLOUDINARY_API_KEY=757671162169917
-CLOUDINARY_API_SECRET=1nJeOdnVOYmWMdwm_Z6XihiypAg
+CLOUDINARY_CLOUD_NAME=<cloud-name>
+CLOUDINARY_API_KEY=<api-key>
+CLOUDINARY_API_SECRET=<api-secret>
 CLOUDINARY_SECURE=true
 
-REDIS_HOST=imaginative-clary-adroit-16441.db.redis.io
-REDIS_PORT=13357
-REDIS_USERNAME=default
-REDIS_PASSWORD=KJpXNJX24lN6bbCVoX1CYZZby0psAVrr
+REDIS_HOST=<redis-host>
+REDIS_PORT=<redis-port>
+REDIS_USERNAME=<redis-user>
+REDIS_PASSWORD=<redis-password>
 REDIS_SSL_ENABLED=false
 
-
-VNPAY_TMN_CODE=K7ECSHEK
-VNPAY_HASH_SECRET=WLPXYYBYDPABFWVFWIAJMTBFSCIUAJAH
-JWT_SECRET=S7tNnAVuu+04t8yrbUeQOAglqXAusgcpOg2ze0yCg8uIIBDWsjqwew6X3jaO6+2H
-VNPAY_RETURN_URL=
-VNPAY_IPN_URL=
+VNPAY_TMN_CODE=<tmn-code>
+VNPAY_HASH_SECRET=<hash-secret>
+JWT_SECRET=<at-least-256-bit-secret>
+VNPAY_RETURN_URL=<https-return-url>
+VNPAY_IPN_URL=<https-ipn-url>
 ```
 
 ### 3. Start backend

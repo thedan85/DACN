@@ -50,6 +50,8 @@ public class SecurityConfig {
                                 "/v3/api-docs", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**",
                                 "/api/v1/health/**").permitAll()
+                        // Only health is public; config/env/heapdump must never be reachable.
+                        .requestMatchers("/actuator/**").denyAll()
                         // Payment providers must call these without a token; they verify signatures.
                         .requestMatchers("/api/v1/webhooks/**").permitAll()
 

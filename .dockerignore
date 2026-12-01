@@ -1,0 +1,9 @@
+**/.git
+**/.gitignore
+.env
+.env.*
+!.env.example
+**/target
+**/node_modules
+*.pem
+*.key

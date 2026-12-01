@@ -14,7 +14,7 @@ spring:
     locations: classpath:db/migration,classpath:db/dev
 
 jwt:
-  secret: ${JWT_SECRET:dev-secret-key-please-change-min-256-bits-hs256-algorithm-requires-this-length}
+  secret: ${JWT_SECRET}
 
 app:
   openapi:

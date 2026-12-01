@@ -155,14 +155,16 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(com.project.dacn.integration.cloudinary.CloudinaryException.class)
     public ResponseEntity<ApiResponse<?>> handleCloudinary(
             com.project.dacn.integration.cloudinary.CloudinaryException ex) {
+        log.error("Cloudinary upload failed");
         return ResponseEntity.status(502)
-                .body(ApiResponse.of(502, "UPLOAD_FAILED: " + ex.getMessage(), null));
+                .body(ApiResponse.of(502, "Upload failed", null));
     }
 
     @ExceptionHandler(com.project.dacn.integration.shipping.ShippingException.class)
     public ResponseEntity<ApiResponse<?>> handleShipping(
             com.project.dacn.integration.shipping.ShippingException ex) {
-        return ResponseEntity.status(502).body(ApiResponse.of(502, ex.getMessage(), null));
+        log.error("Shipping provider request failed");
+        return ResponseEntity.status(502).body(ApiResponse.of(502, "Shipping provider unavailable", null));
     }
 
     @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
