@@ -7,6 +7,7 @@ import com.project.dacn.common.constant.RefundRequestStatus;
 import com.project.dacn.common.exception.InvalidOrderStateException;
 import com.project.dacn.common.exception.ResourceNotFoundException;
 import com.project.dacn.common.time.DatabaseClock;
+import com.project.dacn.dto.response.order.OrderResponse;
 import com.project.dacn.entity.auth.User;
 import com.project.dacn.entity.identity.Customer;
 import com.project.dacn.entity.order.Order;
@@ -36,6 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -178,6 +180,64 @@ class OrderLifecycleServiceTest {
     }
 
     @Test
+    void requestRefundAcceptsReasonOfExactlyTenCharacters() {
+        String reason = "1234567890";
+        when(orderRepository.findWithLockByOrderId("ORD_1")).thenReturn(Optional.of(order));
+        when(refundRequestRepository.existsByOrder_Id(1L)).thenReturn(false);
+        when(paymentRepository.findWithLockByOrder_OrderId("ORD_1")).thenReturn(Optional.of(payment));
+        when(clock.now()).thenReturn(NOW);
+
+        service.requestRefund(7L, "ORD_1", reason);
+
+        ArgumentCaptor<RefundRequest> saved = ArgumentCaptor.forClass(RefundRequest.class);
+        verify(refundRequestRepository).save(saved.capture());
+        assertThat(saved.getValue().getReason()).isEqualTo(reason);
+    }
+
+    @Test
+    void requestRefundAcceptsReasonOfExactlyOneThousandCharacters() {
+        String reason = "a".repeat(1000);
+        when(orderRepository.findWithLockByOrderId("ORD_1")).thenReturn(Optional.of(order));
+        when(refundRequestRepository.existsByOrder_Id(1L)).thenReturn(false);
+        when(paymentRepository.findWithLockByOrder_OrderId("ORD_1")).thenReturn(Optional.of(payment));
+        when(clock.now()).thenReturn(NOW);
+
+        service.requestRefund(7L, "ORD_1", reason);
+
+        ArgumentCaptor<RefundRequest> saved = ArgumentCaptor.forClass(RefundRequest.class);
+        verify(refundRequestRepository).save(saved.capture());
+        assertThat(saved.getValue().getReason()).isEqualTo(reason);
+    }
+
+    @Test
+    void requestRefundRejectsReasonOfOneThousandOneCharacters() {
+        when(orderRepository.findWithLockByOrderId("ORD_1")).thenReturn(Optional.of(order));
+        when(refundRequestRepository.existsByOrder_Id(1L)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.requestRefund(7L, "ORD_1", "a".repeat(1001)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("refund reason must be between 10 and 1000 characters");
+
+        verify(refundRequestRepository, never()).save(any());
+        verifyNoInteractions(outbox);
+    }
+
+    @Test
+    void requestRefundReturnsAssemblerResponse() {
+        OrderResponse sentinel = new OrderResponse("ORD_1", null, null,
+                OrderStatus.REFUND_REQUESTED, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null);
+        when(orderRepository.findWithLockByOrderId("ORD_1")).thenReturn(Optional.of(order));
+        when(refundRequestRepository.existsByOrder_Id(1L)).thenReturn(false);
+        when(paymentRepository.findWithLockByOrder_OrderId("ORD_1")).thenReturn(Optional.of(payment));
+        when(clock.now()).thenReturn(NOW);
+        when(responseAssembler.toResponse(order)).thenReturn(sentinel);
+
+        assertThat(service.requestRefund(7L, "ORD_1", "Two fish arrived dead."))
+                .isSameAs(sentinel);
+    }
+
+    @Test
     void acceptRefundMarksConfirmedOnlinePaymentRefunded() {
         order.setStatus(OrderStatus.REFUND_REQUESTED);
         RefundRequest refund = refund(RefundRequestStatus.PENDING);
@@ -219,6 +279,25 @@ class OrderLifecycleServiceTest {
     }
 
     @Test
+    void acceptRefundLeavesUnconfirmedOnlinePaymentPending() {
+        order.setStatus(OrderStatus.REFUND_REQUESTED);
+        RefundRequest refund = refund(RefundRequestStatus.PENDING);
+        payment = payment(PaymentMethod.E_WALLET, PaymentStatus.PENDING);
+        when(orderRepository.findWithLockByOrderId("ORD_1")).thenReturn(Optional.of(order));
+        when(refundRequestRepository.findWithLockByOrder_OrderId("ORD_1"))
+                .thenReturn(Optional.of(refund));
+        when(paymentRepository.findWithLockByOrder_OrderId("ORD_1")).thenReturn(Optional.of(payment));
+        when(clock.now()).thenReturn(DECIDED);
+
+        service.acceptRefund("ORD_1");
+
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.REFUNDED);
+        assertThat(refund.getStatus()).isEqualTo(RefundRequestStatus.APPROVED);
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.PENDING);
+        assertThat(onlyEvent().eventType()).isEqualTo(OrderEventType.ORDER_REFUNDED);
+    }
+
+    @Test
     void rejectRefundReturnsOrderToCompleted() {
         order.setStatus(OrderStatus.REFUND_REQUESTED);
         RefundRequest refund = refund(RefundRequestStatus.PENDING);
@@ -239,6 +318,37 @@ class OrderLifecycleServiceTest {
         assertThat(event.orderSequence()).isEqualTo(2L);
         assertThat(event.entryPoint()).isEqualTo("STAFF_REFUND_REJECT");
         verifyNoInteractions(orderItemRepository, variantRepository);
+    }
+
+    @Test
+    void acceptRefundRejectsOrderOutsideRefundState() {
+        RefundRequest refund = refund(RefundRequestStatus.PENDING);
+        when(orderRepository.findWithLockByOrderId("ORD_1")).thenReturn(Optional.of(order));
+        // The order-status guard fires first; the row stub is present only to pin that order.
+        lenient().when(refundRequestRepository.findWithLockByOrder_OrderId("ORD_1"))
+                .thenReturn(Optional.of(refund));
+
+        assertThatThrownBy(() -> service.acceptRefund("ORD_1"))
+                .isInstanceOf(InvalidOrderStateException.class);
+
+        assertThat(refund.getStatus()).isEqualTo(RefundRequestStatus.PENDING);
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.COMPLETED);
+        verifyNoInteractions(outbox, paymentRepository);
+    }
+
+    @Test
+    void rejectRefundRejectsOrderOutsideRefundState() {
+        RefundRequest refund = refund(RefundRequestStatus.PENDING);
+        when(orderRepository.findWithLockByOrderId("ORD_1")).thenReturn(Optional.of(order));
+        lenient().when(refundRequestRepository.findWithLockByOrder_OrderId("ORD_1"))
+                .thenReturn(Optional.of(refund));
+
+        assertThatThrownBy(() -> service.rejectRefund("ORD_1"))
+                .isInstanceOf(InvalidOrderStateException.class);
+
+        assertThat(refund.getStatus()).isEqualTo(RefundRequestStatus.PENDING);
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.COMPLETED);
+        verifyNoInteractions(outbox, paymentRepository);
     }
 
     @Test
