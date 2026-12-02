@@ -23,6 +23,7 @@ import com.project.dacn.repository.catalog.MediaRepository;
 import com.project.dacn.repository.catalog.VariantRepository;
 import com.project.dacn.repository.order.OrderItemRepository;
 import com.project.dacn.repository.order.OrderRepository;
+import com.project.dacn.repository.order.RefundRequestRepository;
 import com.project.dacn.repository.payment.PaymentRepository;
 import com.project.dacn.service.order.OrderLifecycleService;
 import com.project.dacn.service.order.OrderResponseAssembler;
@@ -71,6 +72,9 @@ class OrderServiceGhnStatusTest {
     PaymentRepository paymentRepository;
 
     @Mock
+    RefundRequestRepository refundRequestRepository;
+
+    @Mock
     MediaRepository mediaRepository;
 
     @Mock
@@ -96,7 +100,7 @@ class OrderServiceGhnStatusTest {
         OrderLifecycleService lifecycle = new OrderLifecycleService(
                 orderRepository, paymentRepository, orderItemRepository, variantRepository,
                 org.mockito.Mockito.mock(OrderResponseAssembler.class), outbox, clock,
-                new ReservationPolicy(false, false, false));
+                new ReservationPolicy(false, false, false), refundRequestRepository);
         service = new OrderService(orderRepository,
                 org.mockito.Mockito.mock(OrderResponseAssembler.class),
                 lifecycle,
@@ -173,6 +177,19 @@ class OrderServiceGhnStatusTest {
         verify(variantRepository).incrementStock(20L, 2);
         verify(paymentRepository).settle(eq("PAY_1"), eq(PaymentStatus.PENDING),
                 eq(PaymentStatus.FAILED), eq(null), any(Instant.class));
+    }
+
+    @Test
+    void returnedCallbackLeavesRefundRequestedOrderUntouched() {
+        order.setStatus(OrderStatus.REFUND_REQUESTED);
+        when(orderRepository.findWithLockByGhnOrderCode("GHN-1")).thenReturn(Optional.of(order));
+
+        service.applyGhnEvent("GHN-1", null, RETURNED);
+
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.REFUND_REQUESTED);
+        verify(variantRepository, never()).incrementStock(any(), anyInt());
+        verify(paymentRepository, never()).settle(anyString(), any(), any(), any(), any());
+        verifyNoInteractions(outbox);
     }
 
     @Test

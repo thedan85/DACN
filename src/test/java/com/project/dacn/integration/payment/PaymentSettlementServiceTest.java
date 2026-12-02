@@ -11,6 +11,7 @@ import com.project.dacn.messaging.outbox.OrderEventOutbox;
 import com.project.dacn.repository.catalog.VariantRepository;
 import com.project.dacn.repository.order.OrderItemRepository;
 import com.project.dacn.repository.order.OrderRepository;
+import com.project.dacn.repository.order.RefundRequestRepository;
 import com.project.dacn.repository.payment.PaymentRepository;
 import com.project.dacn.service.order.*;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,6 +38,7 @@ class PaymentSettlementServiceTest {
     @Mock OrderItemRepository items;
     @Mock VariantRepository variants;
     @Mock OrderEventOutbox outbox;
+    @Mock RefundRequestRepository refundRequests;
     @Mock DatabaseClock clock;
     private PaymentSettlementService service;
     private Order order;
@@ -46,7 +48,8 @@ class PaymentSettlementServiceTest {
     @BeforeEach
     void setup() {
         var lifecycle = new OrderLifecycleService(orders, payments, items, variants,
-                mock(OrderResponseAssembler.class), outbox, clock, new ReservationPolicy(true, false, false));
+                mock(OrderResponseAssembler.class), outbox, clock, new ReservationPolicy(true, false, false),
+                refundRequests);
         ReflectionTestUtils.setField(lifecycle, "transactionLockBounds", false);
         service = new PaymentSettlementService(lifecycle);
         order = Order.builder().id(1L).orderId("ORD_1").status(OrderStatus.PENDING)
@@ -131,6 +134,13 @@ class PaymentSettlementServiceTest {
         assertThat(settle(false, null)).isEqualTo(ALREADY_SETTLED);
         assertThat(payment.getTransactionId()).isEqualTo("TX1");
         assertThat(payment.getPaidAt()).isEqualTo(NOW);
+        verifyNoInteractions(items, variants, outbox, clock);
+    }
+    @Test void refundedPaymentRejectsLateCallback() {
+        locked();
+        payment.setStatus(PaymentStatus.REFUNDED);
+        assertThat(settle(true, "TX2")).isEqualTo(ALREADY_SETTLED);
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
         verifyNoInteractions(items, variants, outbox, clock);
     }
     @Test void failedCallbackReleasesWithoutReceivedMoney() {

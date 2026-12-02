@@ -6,12 +6,14 @@ import com.project.dacn.common.constant.PaymentStatus;
 import com.project.dacn.common.constant.RefundRequestStatus;
 import com.project.dacn.common.exception.GlobalExceptionHandler;
 import com.project.dacn.common.exception.InvalidOrderStateException;
+import com.project.dacn.common.exception.ResourceNotFoundException;
 import com.project.dacn.common.time.DatabaseClock;
 import com.project.dacn.dto.request.order.StaffOrderStatusUpdateRequest;
 import com.project.dacn.dto.response.order.OrderResponse;
 import com.project.dacn.entity.order.Order;
 import com.project.dacn.entity.order.RefundRequest;
 import com.project.dacn.event.OrderEventReason;
+import com.project.dacn.integration.payment.PaymentSettlementService;
 import com.project.dacn.integration.shipping.ghn.GhnClient;
 import com.project.dacn.mapper.order.OrderMapper;
 import com.project.dacn.mapper.payment.PaymentMapper;
@@ -94,6 +96,7 @@ class OrderLifecyclePostgresTest {
     private static EntityManager entityManager;
     private static TransactionTemplate transaction;
     private static OrderService orderService;
+    private static OrderLifecycleService orderLifecycleService;
     private static RefundRequestRepository refundRequestRepository;
     private static VariantRepository variantRepository;
     private static ObjectMapper mapper;
@@ -126,6 +129,7 @@ class OrderLifecyclePostgresTest {
                     context.getBean(EntityManagerFactory.class));
             transaction = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
             orderService = context.getBean(OrderService.class);
+            orderLifecycleService = context.getBean(OrderLifecycleService.class);
             refundRequestRepository = context.getBean(RefundRequestRepository.class);
             variantRepository = context.getBean(VariantRepository.class);
             assertThat(jdbc.queryForObject("""
@@ -190,6 +194,142 @@ class OrderLifecyclePostgresTest {
         assertThat(response.refund().status()).isEqualTo(RefundRequestStatus.PENDING);
         assertThat(response.refund().reason()).isEqualTo("Two fish arrived dead.");
         assertThat(response.refund().decidedAt()).isNull();
+    }
+
+    @Test
+    void customerRequestsRefundOnCompletedOrder() {
+        Fixture fixture = seedOrder(OrderStatus.COMPLETED, PaymentMethod.COD,
+                PaymentStatus.PENDING, 5, 2, false);
+
+        OrderResponse response = orderService.requestRefund(fixture.customerPk(),
+                fixture.orderId(), "Two fish arrived dead.");
+
+        assertThat(response.status()).isEqualTo(OrderStatus.REFUND_REQUESTED);
+        assertThat(response.refund().status()).isEqualTo(RefundRequestStatus.PENDING);
+        assertThat(response.refund().reason()).isEqualTo("Two fish arrived dead.");
+        assertThat(events(fixture.orderPk())).extracting(EventRow::eventType)
+                .containsExactly("ORDER_PLACED", "ORDER_REFUND_REQUESTED");
+    }
+
+    @Test
+    void refundRequestRequiresCompletedOrderAndUniqueRow() {
+        Fixture shipping = seedOrder(OrderStatus.SHIPPING, PaymentMethod.COD,
+                PaymentStatus.PENDING, 5, 2, false);
+        assertThatThrownBy(() -> orderService.requestRefund(shipping.customerPk(),
+                shipping.orderId(), "Two fish arrived dead."))
+                .isInstanceOf(InvalidOrderStateException.class);
+
+        Fixture completed = seedOrder(OrderStatus.COMPLETED, PaymentMethod.COD,
+                PaymentStatus.PENDING, 5, 2, false);
+        orderService.requestRefund(completed.customerPk(), completed.orderId(),
+                "Two fish arrived dead.");
+        assertThatThrownBy(() -> orderService.requestRefund(completed.customerPk(),
+                completed.orderId(), "A second reason here."))
+                .isInstanceOf(InvalidOrderStateException.class);
+
+        orderService.rejectRefund(completed.orderId());
+        assertThatThrownBy(() -> orderService.requestRefund(completed.customerPk(),
+                completed.orderId(), "A third reason here."))
+                .isInstanceOf(InvalidOrderStateException.class);
+        assertThat(countRefundRows(completed.orderPk())).isEqualTo(1);
+    }
+
+    @Test
+    void nonOwnerCannotRequestRefund() {
+        Fixture fixture = seedOrder(OrderStatus.COMPLETED, PaymentMethod.COD,
+                PaymentStatus.PENDING, 5, 2, false);
+        assertThatThrownBy(() -> orderService.requestRefund(fixture.customerPk() + 999,
+                fixture.orderId(), "Two fish arrived dead."))
+                .isInstanceOf(ResourceNotFoundException.class);
+        assertThat(countRefundRows(fixture.orderPk())).isZero();
+    }
+
+    @Test
+    void acceptRefundMovesOnlinePaymentToRefunded() {
+        Fixture fixture = seedOrder(OrderStatus.COMPLETED, PaymentMethod.E_WALLET,
+                PaymentStatus.CONFIRMED, 5, 2, false);
+        orderService.requestRefund(fixture.customerPk(), fixture.orderId(),
+                "Two fish arrived dead.");
+
+        OrderResponse response = orderService.acceptRefund(fixture.orderId());
+
+        assertThat(response.status()).isEqualTo(OrderStatus.REFUNDED);
+        assertThat(response.payment().status()).isEqualTo(PaymentStatus.REFUNDED);
+        assertThat(response.refund().status()).isEqualTo(RefundRequestStatus.APPROVED);
+        assertThat(response.refund().decidedAt()).isNotNull();
+        assertThat(events(fixture.orderPk())).extracting(EventRow::eventType)
+                .containsExactly("ORDER_PLACED", "ORDER_REFUND_REQUESTED", "ORDER_REFUNDED");
+    }
+
+    @Test
+    void acceptRefundLeavesCodPaymentUntouched() {
+        Fixture fixture = seedOrder(OrderStatus.COMPLETED, PaymentMethod.COD,
+                PaymentStatus.PENDING, 5, 2, false);
+        orderService.requestRefund(fixture.customerPk(), fixture.orderId(),
+                "Two fish arrived dead.");
+
+        OrderResponse response = orderService.acceptRefund(fixture.orderId());
+
+        assertThat(response.status()).isEqualTo(OrderStatus.REFUNDED);
+        assertThat(response.payment().status()).isEqualTo(PaymentStatus.PENDING);
+    }
+
+    @Test
+    void rejectRefundReturnsOrderToCompleted() {
+        Fixture fixture = seedOrder(OrderStatus.COMPLETED, PaymentMethod.COD,
+                PaymentStatus.PENDING, 5, 2, false);
+        orderService.requestRefund(fixture.customerPk(), fixture.orderId(),
+                "Two fish arrived dead.");
+
+        OrderResponse response = orderService.rejectRefund(fixture.orderId());
+
+        assertThat(response.status()).isEqualTo(OrderStatus.COMPLETED);
+        assertThat(response.refund().status()).isEqualTo(RefundRequestStatus.REJECTED);
+        assertThat(response.refund().decidedAt()).isNotNull();
+        assertThat(events(fixture.orderPk())).extracting(EventRow::eventType)
+                .containsExactly("ORDER_PLACED", "ORDER_REFUND_REQUESTED",
+                        "ORDER_REFUND_REJECTED");
+    }
+
+    @Test
+    void decidedRefundCannotBeDecidedAgain() {
+        Fixture accepted = seedOrder(OrderStatus.COMPLETED, PaymentMethod.COD,
+                PaymentStatus.PENDING, 5, 2, false);
+        orderService.requestRefund(accepted.customerPk(), accepted.orderId(),
+                "Two fish arrived dead.");
+        orderService.acceptRefund(accepted.orderId());
+        assertThatThrownBy(() -> orderService.rejectRefund(accepted.orderId()))
+                .isInstanceOf(InvalidOrderStateException.class);
+
+        Fixture rejected = seedOrder(OrderStatus.COMPLETED, PaymentMethod.COD,
+                PaymentStatus.PENDING, 5, 2, false);
+        orderService.requestRefund(rejected.customerPk(), rejected.orderId(),
+                "Two fish arrived dead.");
+        orderService.rejectRefund(rejected.orderId());
+        assertThatThrownBy(() -> orderService.acceptRefund(rejected.orderId()))
+                .isInstanceOf(InvalidOrderStateException.class);
+    }
+
+    @Test
+    void refundStateWithoutRowIsRejected() {
+        Fixture fixture = seedOrder(OrderStatus.REFUND_REQUESTED, PaymentMethod.COD,
+                PaymentStatus.PENDING, 5, 2, false);
+        assertThatThrownBy(() -> orderService.acceptRefund(fixture.orderId()))
+                .isInstanceOf(InvalidOrderStateException.class);
+    }
+
+    @Test
+    void lateSettlementCallbackDoesNotRevertRefundedPayment() {
+        Fixture fixture = seedOrder(OrderStatus.COMPLETED, PaymentMethod.E_WALLET,
+                PaymentStatus.CONFIRMED, 5, 2, false);
+        orderService.requestRefund(fixture.customerPk(), fixture.orderId(),
+                "Two fish arrived dead.");
+        orderService.acceptRefund(fixture.orderId());
+
+        assertThat(orderLifecycleService.settleOnline(fixture.orderId(),
+                new BigDecimal("20.00"), true, "TXN_LATE"))
+                .isEqualTo(PaymentSettlementService.Result.ALREADY_SETTLED);
+        assertThat(paymentStatus(fixture.orderPk())).isEqualTo(PaymentStatus.REFUNDED);
     }
 
     @Test
@@ -665,6 +805,11 @@ class OrderLifecyclePostgresTest {
         return PaymentStatus.valueOf(jdbc.queryForObject(
                 "select payment_status from payments where order_id=?",
                 String.class, orderPk));
+    }
+
+    private static int countRefundRows(long orderPk) {
+        return jdbc.queryForObject(
+                "select count(*) from refund_requests where order_id=?", Integer.class, orderPk);
     }
 
     private static Instant releaseMarker(long orderPk) {

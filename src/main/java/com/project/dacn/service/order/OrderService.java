@@ -114,6 +114,21 @@ public class OrderService {
         return orderLifecycleService.complete(orderId);
     }
 
+    @Transactional
+    public OrderResponse requestRefund(Long customerId, String orderId, String reason) {
+        return orderLifecycleService.requestRefund(customerId, orderId, reason);
+    }
+
+    @Transactional
+    public OrderResponse acceptRefund(String orderId) {
+        return orderLifecycleService.acceptRefund(orderId);
+    }
+
+    @Transactional
+    public OrderResponse rejectRefund(String orderId) {
+        return orderLifecycleService.rejectRefund(orderId);
+    }
+
     // shortcut: the GHN call holds the order lock for at most the read timeout; move it outside the transaction if ship traffic grows.
     @Transactional
     public OrderResponse shipOrder(String orderId, ShipOrderRequest request) {
@@ -242,6 +257,10 @@ public class OrderService {
     }
 
     private void cancelFromGhn(Order order, boolean allowFromCompleted) {
+        if (order.getStatus() == OrderStatus.REFUND_REQUESTED
+                || order.getStatus() == OrderStatus.REFUNDED) {
+            return;
+        }
         if (order.getStatus() == OrderStatus.CANCELLED) {
             return;
         }

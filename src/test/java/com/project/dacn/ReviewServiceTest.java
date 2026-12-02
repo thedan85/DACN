@@ -49,6 +49,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -124,6 +125,36 @@ class ReviewServiceTest {
                 .isInstanceOf(AccessDeniedException.class);
 
         verify(reviewRepository, never()).save(any());
+    }
+
+    @Test
+    void refundRequestBlocksNewReviewUntilOrderReturnsToCompleted() {
+        Fixture f = fixture(OrderStatus.REFUND_REQUESTED);
+        when(variantRepository.findByVariantId("VAR_1"))
+                .thenReturn(Optional.of(f.item.getVariant()));
+        when(orderItemRepository
+                .findFirstByVariant_VariantIdAndOrder_Customer_IdAndOrder_StatusOrderByCreatedAtDesc(
+                        "VAR_1", 42L, OrderStatus.COMPLETED))
+                .thenReturn(Optional.empty(), Optional.of(f.item));
+
+        assertThatThrownBy(() -> service.create(42L, "VAR_1",
+                new ReviewCreateRequest(5, "great")))
+                .isInstanceOf(AccessDeniedException.class);
+        verify(reviewRepository, never()).save(any());
+
+        f.order.setStatus(OrderStatus.COMPLETED);
+        when(reviewRepository.findByCustomer_IdAndVariant_VariantId(42L, "VAR_1"))
+                .thenReturn(Optional.empty());
+        when(reviewRepository.save(any(Review.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertThat(service.create(42L, "VAR_1", new ReviewCreateRequest(5, "great"))
+                .verifiedPurchase()).isTrue();
+
+        verify(orderItemRepository, times(2))
+                .findFirstByVariant_VariantIdAndOrder_Customer_IdAndOrder_StatusOrderByCreatedAtDesc(
+                        "VAR_1", 42L, OrderStatus.COMPLETED);
+        verify(reviewRepository).save(any());
     }
 
     @Test

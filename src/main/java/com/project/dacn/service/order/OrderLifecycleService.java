@@ -3,11 +3,13 @@ package com.project.dacn.service.order;
 import com.project.dacn.common.constant.OrderStatus;
 import com.project.dacn.common.constant.PaymentMethod;
 import com.project.dacn.common.constant.PaymentStatus;
+import com.project.dacn.common.constant.RefundRequestStatus;
 import com.project.dacn.common.exception.InvalidOrderStateException;
 import com.project.dacn.common.exception.ResourceNotFoundException;
 import com.project.dacn.common.time.DatabaseClock;
 import com.project.dacn.dto.response.order.OrderResponse;
 import com.project.dacn.entity.order.Order;
+import com.project.dacn.entity.order.RefundRequest;
 import com.project.dacn.entity.payment.Payment;
 import com.project.dacn.event.OrderEvent;
 import com.project.dacn.event.OrderEventReason;
@@ -17,6 +19,7 @@ import com.project.dacn.integration.payment.PaymentSettlementService.Result;
 import com.project.dacn.repository.catalog.VariantRepository;
 import com.project.dacn.repository.order.OrderItemRepository;
 import com.project.dacn.repository.order.OrderRepository;
+import com.project.dacn.repository.order.RefundRequestRepository;
 import com.project.dacn.repository.payment.PaymentRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -46,6 +49,7 @@ public class OrderLifecycleService {
     private final OrderEventOutbox outbox;
     private final DatabaseClock clock;
     private final ReservationPolicy reservationPolicy;
+    private final RefundRequestRepository refundRequestRepository;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -180,6 +184,87 @@ public class OrderLifecycleService {
         return responseAssembler.toResponse(order);
     }
 
+    /** Customer request: one audited PENDING refund row for a completed, owned order. */
+    @Transactional
+    public OrderResponse requestRefund(Long customerId, String orderId, String reason) {
+        boundLockWait();
+        Order order = lockOrder(orderId);
+        if (!order.getCustomer().getId().equals(customerId)) {
+            throw new ResourceNotFoundException("order not found: " + orderId);
+        }
+        if (order.getStatus() != OrderStatus.COMPLETED) {
+            throw new InvalidOrderStateException(
+                    "refund requires a completed order: " + order.getStatus());
+        }
+        if (refundRequestRepository.existsByOrder_Id(order.getId())) {
+            throw new InvalidOrderStateException("refund already requested");
+        }
+        String trimmed = reason == null ? "" : reason.trim();
+        if (trimmed.length() < 10 || trimmed.length() > 1000) {
+            throw new IllegalArgumentException(
+                    "refund reason must be between 10 and 1000 characters");
+        }
+        Payment payment = lockPayment(orderId);
+        Instant occurredAt = clock.now();
+        refundRequestRepository.save(RefundRequest.builder()
+                .order(order).status(RefundRequestStatus.PENDING)
+                .reason(trimmed).requestedAt(occurredAt).build());
+        order.setStatus(OrderStatus.REFUND_REQUESTED);
+        append(order, payment, OrderEventType.ORDER_REFUND_REQUESTED, null,
+                occurredAt, "CUSTOMER_REFUND_REQUEST");
+        return responseAssembler.toResponse(order);
+    }
+
+    /** Staff accept: records the decision and marks received online money refunded. */
+    @Transactional
+    public OrderResponse acceptRefund(String orderId) {
+        boundLockWait();
+        Order order = lockOrder(orderId);
+        RefundRequest refund = requirePendingRefund(order, orderId);
+        Payment payment = lockPayment(orderId);
+        Instant occurredAt = clock.now();
+        refund.setStatus(RefundRequestStatus.APPROVED);
+        refund.setDecidedAt(occurredAt);
+        if (payment.getMethod() != PaymentMethod.COD
+                && payment.getStatus() == PaymentStatus.CONFIRMED) {
+            payment.setStatus(PaymentStatus.REFUNDED);
+        }
+        order.setStatus(OrderStatus.REFUNDED);
+        append(order, payment, OrderEventType.ORDER_REFUNDED, null,
+                occurredAt, "STAFF_REFUND_ACCEPT");
+        return responseAssembler.toResponse(order);
+    }
+
+    /** Staff reject: returns the order to COMPLETED and closes the request for good. */
+    @Transactional
+    public OrderResponse rejectRefund(String orderId) {
+        boundLockWait();
+        Order order = lockOrder(orderId);
+        RefundRequest refund = requirePendingRefund(order, orderId);
+        Payment payment = lockPayment(orderId);
+        Instant occurredAt = clock.now();
+        refund.setStatus(RefundRequestStatus.REJECTED);
+        refund.setDecidedAt(occurredAt);
+        order.setStatus(OrderStatus.COMPLETED);
+        append(order, payment, OrderEventType.ORDER_REFUND_REJECTED, null,
+                occurredAt, "STAFF_REFUND_REJECT");
+        return responseAssembler.toResponse(order);
+    }
+
+    private RefundRequest requirePendingRefund(Order order, String orderId) {
+        if (order.getStatus() != OrderStatus.REFUND_REQUESTED) {
+            throw new InvalidOrderStateException(
+                    "refund requires a pending request: " + order.getStatus());
+        }
+        RefundRequest refund = refundRequestRepository.findWithLockByOrder_OrderId(orderId)
+                .orElseThrow(() -> new InvalidOrderStateException(
+                        "refund request missing for order: " + orderId));
+        if (refund.getStatus() != RefundRequestStatus.PENDING) {
+            throw new InvalidOrderStateException("refund already decided: " + refund.getStatus());
+        }
+        return refund;
+    }
+
     /** The caller holds the order lock; append the shipment fact in that same transaction. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void recordShipmentStatus(Order order, Payment payment) {
@@ -215,7 +300,8 @@ public class OrderLifecycleService {
             return Result.NOT_FOUND;
         }
         PaymentStatus status = payment.getStatus();
-        if (status == PaymentStatus.CONFIRMED || status == PaymentStatus.REFUND_REQUIRED) {
+        if (status == PaymentStatus.CONFIRMED || status == PaymentStatus.REFUND_REQUIRED
+                || status == PaymentStatus.REFUNDED) {
             // Never overwrite received-money evidence, even on a conflicting later callback.
             return Result.ALREADY_SETTLED;
         }
