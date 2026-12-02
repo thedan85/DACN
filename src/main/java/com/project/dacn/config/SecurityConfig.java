@@ -132,7 +132,9 @@ public class SecurityConfig {
                         .hasAuthority(Permissions.ORDER_READ)
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/staff/orders/**").hasAuthority(Permissions.ORDER_UPDATE)
                         .requestMatchers(HttpMethod.POST, "/api/v1/staff/orders/*/payment/confirm",
-                                "/api/v1/staff/orders/*/ship")
+                                "/api/v1/staff/orders/*/ship",
+                                "/api/v1/staff/orders/*/refund/accept",
+                                "/api/v1/staff/orders/*/refund/reject")
                         .hasAuthority(Permissions.ORDER_UPDATE)
                         .requestMatchers(HttpMethod.POST, "/api/v1/admin/orders/*/complete")
                         .hasAuthority(Permissions.ORDER_COMPLETE)

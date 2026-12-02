@@ -68,4 +68,16 @@ public class StaffOrderController {
             @RequestBody(required = false) ShipOrderRequest request) {
         return ApiResponse.ok(service.shipOrder(orderId, request));
     }
+
+    @PostMapping("/{orderId}/refund/accept")
+    @PreAuthorize("hasAuthority('" + Permissions.ORDER_UPDATE + "')")
+    public ApiResponse<OrderResponse> acceptRefund(@PathVariable String orderId) {
+        return ApiResponse.ok(service.acceptRefund(orderId));
+    }
+
+    @PostMapping("/{orderId}/refund/reject")
+    @PreAuthorize("hasAuthority('" + Permissions.ORDER_UPDATE + "')")
+    public ApiResponse<OrderResponse> rejectRefund(@PathVariable String orderId) {
+        return ApiResponse.ok(service.rejectRefund(orderId));
+    }
 }

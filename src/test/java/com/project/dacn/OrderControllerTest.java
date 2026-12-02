@@ -1,10 +1,12 @@
 package com.project.dacn;
 
 import com.project.dacn.common.constant.OrderStatus;
+import com.project.dacn.common.constant.RefundRequestStatus;
 import com.project.dacn.common.response.PageResponse;
 import com.project.dacn.controller.order.OrderController;
 import com.project.dacn.dto.response.order.OrderItemResponse;
 import com.project.dacn.dto.response.order.OrderResponse;
+import com.project.dacn.dto.response.order.RefundResponse;
 import com.project.dacn.security.CustomerIdentity;
 import com.project.dacn.security.JwtAuthenticationFilter;
 import com.project.dacn.service.order.OrderService;
@@ -15,6 +17,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.FilterType;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -26,8 +29,10 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.hamcrest.Matchers.hasKey;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -123,5 +128,51 @@ class OrderControllerTest {
                 .andExpect(jsonPath("$.data.customerId").value("CUS_1"))
                 .andExpect(jsonPath("$.data.items[0].orderItemId").doesNotExist())
                 .andExpect(jsonPath("$.data.items[0].variantId").value("VAR_1"));
+    }
+
+    @Test
+    void requestRefundPassesCustomerAndReason() throws Exception {
+        when(identity.requireCustomerId(any())).thenReturn(1L);
+        when(service.requestRefund(1L, "ORD_1", "Two fish arrived dead."))
+                .thenReturn(refundedOrder());
+
+        mockMvc.perform(post("/api/v1/orders/ORD_1/refund")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"Two fish arrived dead.\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("REFUND_REQUESTED"))
+                .andExpect(jsonPath("$.data.refund.reason").value("Two fish arrived dead."));
+
+        verify(service).requestRefund(1L, "ORD_1", "Two fish arrived dead.");
+    }
+
+    @Test
+    void requestRefundRejectsBlankReason() throws Exception {
+        mockMvc.perform(post("/api/v1/orders/ORD_1/refund")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void requestRefundDoesNotTrimBeforeDelegating() throws Exception {
+        when(identity.requireCustomerId(any())).thenReturn(1L);
+        String padded = "  Two fish arrived dead.  ";
+        when(service.requestRefund(1L, "ORD_1", padded)).thenReturn(refundedOrder());
+
+        mockMvc.perform(post("/api/v1/orders/ORD_1/refund")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"  Two fish arrived dead.  \"}"))
+                .andExpect(status().isOk());
+
+        verify(service).requestRefund(1L, "ORD_1", padded);
+    }
+
+    private OrderResponse refundedOrder() {
+        RefundResponse refund = new RefundResponse("RFD_ORD_1", RefundRequestStatus.PENDING,
+                "Two fish arrived dead.", Instant.parse("2026-12-01T10:00:00Z"), null);
+        return new OrderResponse("ORD_1", "CUS_1", "Jane", OrderStatus.REFUND_REQUESTED,
+                new BigDecimal("8000.00"), "addr", "Jane", "090", null, null, null, List.of(),
+                null, null, null, null, null, refund);
     }
 }

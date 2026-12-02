@@ -110,6 +110,12 @@ class SecurityRulesIntegrationTest {
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/orders/ORD_1/reviews"))
                 .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/orders/ORD_1"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/orders/ORD_1/refund")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"Two fish arrived dead.\"}"))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -449,6 +455,8 @@ class SecurityRulesIntegrationTest {
                 Arguments.of(HttpMethod.PATCH, "/api/v1/staff/orders/ORD_1/status"),
                 Arguments.of(HttpMethod.POST, "/api/v1/staff/orders/ORD_1/payment/confirm"),
                 Arguments.of(HttpMethod.POST, "/api/v1/staff/orders/ORD_1/ship"),
+                Arguments.of(HttpMethod.POST, "/api/v1/staff/orders/ORD_1/refund/accept"),
+                Arguments.of(HttpMethod.POST, "/api/v1/staff/orders/ORD_1/refund/reject"),
                 Arguments.of(HttpMethod.POST, "/api/v1/admin/orders/ORD_1/complete"),
 
                 Arguments.of(HttpMethod.DELETE, "/api/v1/cart"),

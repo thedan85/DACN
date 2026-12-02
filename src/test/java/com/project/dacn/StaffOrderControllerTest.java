@@ -3,10 +3,13 @@ package com.project.dacn;
 import com.project.dacn.common.constant.OrderStatus;
 import com.project.dacn.common.constant.PaymentMethod;
 import com.project.dacn.common.constant.PaymentStatus;
+import com.project.dacn.common.constant.RefundRequestStatus;
+import com.project.dacn.common.exception.ResourceNotFoundException;
 import com.project.dacn.common.response.PageResponse;
 import com.project.dacn.controller.order.StaffOrderController;
 import com.project.dacn.dto.request.order.StaffOrderStatusUpdateRequest;
 import com.project.dacn.dto.response.order.OrderResponse;
+import com.project.dacn.dto.response.order.RefundResponse;
 import com.project.dacn.dto.response.payment.PaymentResponse;
 import com.project.dacn.integration.shipping.ShippingException;
 import com.project.dacn.repository.auth.UserRepository;
@@ -24,6 +27,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 
 import static org.mockito.Mockito.verify;
@@ -134,6 +138,51 @@ class StaffOrderControllerTest {
         mockMvc.perform(post("/api/v1/staff/orders/ORD_1/ship"))
                 .andExpect(status().isBadGateway())
                 .andExpect(jsonPath("$.message").value("Shipping provider unavailable"));
+    }
+
+    @Test
+    void acceptRefundReturnsRefundedOrder() throws Exception {
+        when(service.acceptRefund("ORD_1")).thenReturn(refundOrder(OrderStatus.REFUNDED,
+                RefundRequestStatus.APPROVED));
+
+        mockMvc.perform(post("/api/v1/staff/orders/ORD_1/refund/accept"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("REFUNDED"))
+                .andExpect(jsonPath("$.data.refund.status").value("APPROVED"));
+
+        verify(service).acceptRefund("ORD_1");
+    }
+
+    @Test
+    void rejectRefundReturnsCompletedOrder() throws Exception {
+        when(service.rejectRefund("ORD_1")).thenReturn(refundOrder(OrderStatus.COMPLETED,
+                RefundRequestStatus.REJECTED));
+
+        mockMvc.perform(post("/api/v1/staff/orders/ORD_1/refund/reject"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.data.refund.status").value("REJECTED"));
+
+        verify(service).rejectRefund("ORD_1");
+    }
+
+    @Test
+    void acceptRefundReturnsNotFoundWhenOrderIsMissing() throws Exception {
+        when(service.acceptRefund("ORD_1"))
+                .thenThrow(new ResourceNotFoundException("order not found: ORD_1"));
+
+        mockMvc.perform(post("/api/v1/staff/orders/ORD_1/refund/accept"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value(404));
+    }
+
+    private OrderResponse refundOrder(OrderStatus status, RefundRequestStatus refundStatus) {
+        RefundResponse refund = new RefundResponse("RFD_ORD_1", refundStatus,
+                "Two fish arrived dead.", Instant.parse("2026-12-01T10:00:00Z"),
+                Instant.parse("2026-12-01T11:00:00Z"));
+        return new OrderResponse("ORD_1", "CUS_1", "Jane", status,
+                new BigDecimal("8000.00"), "addr", "Jane", "090", null, null, null, List.of(),
+                null, null, null, null, null, refund);
     }
 
     private OrderResponse order(OrderStatus status) {
