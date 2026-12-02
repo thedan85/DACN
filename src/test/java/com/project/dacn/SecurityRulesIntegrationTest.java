@@ -397,6 +397,17 @@ class SecurityRulesIntegrationTest {
     }
 
     @Test
+    @WithMockUser
+    void staffRefundDecisionsRequireOrderUpdateAuthority() throws Exception {
+        mockMvc.perform(post("/api/v1/staff/orders/ORD_1/refund/accept"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+        mockMvc.perform(post("/api/v1/staff/orders/ORD_1/refund/reject"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+    }
+
+    @Test
     void forecastRequiresToken() throws Exception {
         mockMvc.perform(get("/api/v1/admin/dashboard/forecast"))
                 .andExpect(status().isUnauthorized())
