@@ -256,8 +256,8 @@ class StaffOrderPersistenceTest {
 
         assertThat(page.getContent()).singleElement()
                 .satisfies(o -> assertThat(o.items()).hasSize(1));
-        // Page, count, items with attributes, order-item media.
-        assertThat(stats.getPrepareStatementCount()).isLessThanOrEqualTo(4);
+        // Page, count, items with attributes, order-item media, refund batch.
+        assertThat(stats.getPrepareStatementCount()).isLessThanOrEqualTo(5);
     }
 
     @Test
@@ -272,9 +272,9 @@ class StaffOrderPersistenceTest {
         OrderResponse response = service.get(customerId, order.getOrderId());
 
         assertThat(response.items()).hasSize(1);
-        // Order, customer and payment share one query; three queries batch
-        // the enrichment.
-        assertThat(stats.getPrepareStatementCount()).isLessThanOrEqualTo(3);
+        // Order, customer and payment share one query; items, media and refund
+        // batch the enrichment.
+        assertThat(stats.getPrepareStatementCount()).isLessThanOrEqualTo(4);
     }
 
     @Test
