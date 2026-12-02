@@ -126,9 +126,14 @@ public class DashboardService {
 
     private static BigDecimal revenueOf(List<OrderRepository.DashboardOrderRow> rows) {
         return rows.stream()
-                .filter(row -> row.getStatus() != OrderStatus.CANCELLED)
+                .filter(DashboardService::countsTowardRevenue)
                 .map(DashboardService::totalOf)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private static boolean countsTowardRevenue(OrderRepository.DashboardOrderRow row) {
+        OrderStatus status = row.getStatus();
+        return status != OrderStatus.CANCELLED && status != OrderStatus.REFUNDED;
     }
 
     private static BigDecimal totalOf(OrderRepository.DashboardOrderRow row) {
@@ -156,7 +161,7 @@ public class DashboardService {
                 continue;
             }
             bucket.orders++;
-            if (row.getStatus() != OrderStatus.CANCELLED) {
+            if (countsTowardRevenue(row)) {
                 bucket.revenue = bucket.revenue.add(totalOf(row));
             }
         }

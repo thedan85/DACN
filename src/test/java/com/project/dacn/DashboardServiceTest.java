@@ -103,6 +103,51 @@ class DashboardServiceTest {
     }
 
     @Test
+    void excludesRefundedOrdersFromRevenue() {
+        when(orderRepository.findDashboardRows(any(Instant.class), any(Instant.class)))
+                .thenReturn(List.of(
+                        row(OrderStatus.COMPLETED, "100.00", at(today.minusDays(2))),
+                        row(OrderStatus.REFUNDED, "50.00", at(today.minusDays(2))),
+                        row(OrderStatus.REFUND_REQUESTED, "25.00", at(today.minusDays(2))),
+                        row(OrderStatus.CANCELLED, "10.00", at(today.minusDays(2)))));
+        when(productRepository.countLowStockProducts(ProductStatus.ACTIVE, 10)).thenReturn(0L);
+        when(productRepository.findLowStockProducts(
+                ProductStatus.ACTIVE, 10, PageRequest.of(0, 5))).thenReturn(List.of());
+        when(productRepository.countByStatus(ProductStatus.ACTIVE)).thenReturn(0L);
+
+        DashboardSummaryResponse summary = service.summary(7);
+
+        assertThat(summary.revenue().value()).isEqualByComparingTo("125.00");
+        assertThat(summary.revenueSeries().get(4)).satisfies(point -> {
+            assertThat(point.date()).isEqualTo(today.minusDays(2));
+            assertThat(point.revenue()).isEqualByComparingTo("125.00");
+            assertThat(point.orders()).isEqualTo(4);
+        });
+        assertThat(summary.completionRate().completed()).isEqualTo(1);
+        assertThat(summary.completionRate().pct()).isEqualByComparingTo("25.0");
+        assertThat(summary.orderStatus())
+                .filteredOn(count -> count.status() == OrderStatus.COMPLETED)
+                .singleElement()
+                .extracting(OrderStatusCount::count)
+                .isEqualTo(1L);
+        assertThat(summary.orderStatus())
+                .filteredOn(count -> count.status() == OrderStatus.REFUNDED)
+                .singleElement()
+                .extracting(OrderStatusCount::count)
+                .isEqualTo(1L);
+        assertThat(summary.orderStatus())
+                .filteredOn(count -> count.status() == OrderStatus.REFUND_REQUESTED)
+                .singleElement()
+                .extracting(OrderStatusCount::count)
+                .isEqualTo(1L);
+        assertThat(summary.orderStatus())
+                .filteredOn(count -> count.status() == OrderStatus.CANCELLED)
+                .singleElement()
+                .extracting(OrderStatusCount::count)
+                .isEqualTo(1L);
+    }
+
+    @Test
     void omitsChangePercentWhenPreviousWindowIsEmpty() {
         when(orderRepository.findDashboardRows(any(Instant.class), any(Instant.class)))
                 .thenReturn(List.of(row(OrderStatus.COMPLETED, "10.00", at(today))));
