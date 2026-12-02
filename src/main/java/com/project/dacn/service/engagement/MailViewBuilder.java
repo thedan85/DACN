@@ -144,6 +144,9 @@ public class MailViewBuilder {
             case ORDER_COMPLETED -> "Order " + order + " was completed. Thank you for shopping with us.";
             case ORDER_SHIPPED -> "Order " + order + " shipment confirmed.";
             case ORDER_REFUNDED -> "Order " + order + " refund confirmed.";
+            case ORDER_REFUND_REQUESTED -> "Order " + order
+                    + ": refund request received. We will review it.";
+            case ORDER_REFUND_REJECTED -> "Order " + order + ": refund request was rejected.";
         };
     }
 
@@ -167,7 +170,8 @@ public class MailViewBuilder {
             case REFUND_REQUIRED -> "Refund review update";
             case ORDER_COMPLETED -> "Order completed";
             case ORDER_SHIPPED -> "Shipment update";
-            case ORDER_REFUNDED -> "Refund update";
+            case ORDER_REFUNDED, ORDER_REFUND_REJECTED -> "Refund update";
+            case ORDER_REFUND_REQUESTED -> "Refund request received";
         };
     }
 

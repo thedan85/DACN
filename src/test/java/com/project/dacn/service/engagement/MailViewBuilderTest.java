@@ -26,6 +26,8 @@ import static com.project.dacn.event.OrderEventType.ORDER_CONFIRMED;
 import static com.project.dacn.event.OrderEventType.ORDER_EXPIRED;
 import static com.project.dacn.event.OrderEventType.ORDER_PLACED;
 import static com.project.dacn.event.OrderEventType.ORDER_REFUNDED;
+import static com.project.dacn.event.OrderEventType.ORDER_REFUND_REJECTED;
+import static com.project.dacn.event.OrderEventType.ORDER_REFUND_REQUESTED;
 import static com.project.dacn.event.OrderEventType.ORDER_REJECTED;
 import static com.project.dacn.event.OrderEventType.ORDER_SHIPPED;
 import static com.project.dacn.event.OrderEventType.PAYMENT_FAILED;
@@ -99,6 +101,20 @@ class MailViewBuilderTest {
                 .htmlBody()).contains("shipment confirmed");
         assertThat(builder.view(event(ORDER_REFUNDED, VIETQR, PaymentStatus.REFUNDED, "ORD_11"), 1L, 1)
                 .htmlBody()).contains("refund confirmed");
+    }
+
+    @Test
+    void refundRequestAndRejectedMailCopyIsExact() {
+        MailView requested = builder.view(
+                event(ORDER_REFUND_REQUESTED, VIETQR, PaymentStatus.PENDING, "ORD_1"), 1L, 1);
+        assertThat(requested.subject()).isEqualTo("DACN: Refund request received");
+        assertThat(requested.htmlBody()).contains("Order ORD_1: refund request received. We will review it.");
+        assertThat(requested.textBody()).contains("Order ORD_1: refund request received. We will review it.");
+
+        MailView rejected = builder.view(
+                event(ORDER_REFUND_REJECTED, VIETQR, PaymentStatus.PENDING, "ORD_1"), 1L, 1);
+        assertThat(rejected.htmlBody()).contains("Order ORD_1: refund request was rejected.");
+        assertThat(rejected.textBody()).contains("Order ORD_1: refund request was rejected.");
     }
 
     @Test

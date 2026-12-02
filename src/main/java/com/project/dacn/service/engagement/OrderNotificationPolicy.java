@@ -38,8 +38,8 @@ public final class OrderNotificationPolicy {
     public ChannelDecisions channels(OrderEvent event) {
         OrderEventType type = event.eventType();
         boolean customerEmail = switch (type) {
-            // No v1 email for a refund review or an admin-completed order.
-            case REFUND_REQUIRED, ORDER_COMPLETED -> false;
+            // No v1 email for a refund review, refund request, or admin-completed order.
+            case REFUND_REQUIRED, ORDER_COMPLETED, ORDER_REFUND_REQUESTED -> false;
             default -> true;
         };
         // Company learns of every new order and every later status change.

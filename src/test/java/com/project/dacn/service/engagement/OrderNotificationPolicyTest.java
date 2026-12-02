@@ -26,6 +26,8 @@ import static com.project.dacn.event.OrderEventType.ORDER_CONFIRMED;
 import static com.project.dacn.event.OrderEventType.ORDER_EXPIRED;
 import static com.project.dacn.event.OrderEventType.ORDER_PLACED;
 import static com.project.dacn.event.OrderEventType.ORDER_REFUNDED;
+import static com.project.dacn.event.OrderEventType.ORDER_REFUND_REJECTED;
+import static com.project.dacn.event.OrderEventType.ORDER_REFUND_REQUESTED;
 import static com.project.dacn.event.OrderEventType.ORDER_REJECTED;
 import static com.project.dacn.event.OrderEventType.ORDER_SHIPPED;
 import static com.project.dacn.event.OrderEventType.PAYMENT_FAILED;
@@ -64,7 +66,8 @@ class OrderNotificationPolicyTest {
     @Test
     void companyStatusAndActionNoticesForAllNonPlacedEvents() {
         for (OrderEventType type : List.of(ORDER_CONFIRMED, ORDER_REJECTED, ORDER_EXPIRED,
-                PAYMENT_FAILED, REFUND_REQUIRED, ORDER_COMPLETED, ORDER_SHIPPED, ORDER_REFUNDED)) {
+                PAYMENT_FAILED, REFUND_REQUIRED, ORDER_COMPLETED, ORDER_SHIPPED, ORDER_REFUNDED,
+                ORDER_REFUND_REQUESTED, ORDER_REFUND_REJECTED)) {
             assertThat(policy.channels(event(type, VIETQR)).companyInApp())
                     .as("company in-app for %s", type)
                     .isTrue();
@@ -92,6 +95,16 @@ class OrderNotificationPolicyTest {
         }
         assertThat(policy.channels(event(REFUND_REQUIRED, VIETQR)).customerEmail()).isFalse();
         assertThat(policy.channels(event(ORDER_COMPLETED, VIETQR)).customerEmail()).isFalse();
+    }
+
+    @Test
+    void refundRequestSkipsCustomerEmailWhileRejectionStaysEligible() {
+        assertThat(policy.channels(event(ORDER_REFUND_REQUESTED, VIETQR)).customerEmail()).isFalse();
+        assertThat(policy.channels(event(ORDER_REFUND_REQUESTED, VIETQR)).companyInApp()).isTrue();
+        assertThat(policy.emailEligibility(event(ORDER_REFUND_REJECTED, VIETQR),
+                current(CONFIRMED, PaymentStatus.CONFIRMED, null), false,
+                Instant.parse("2026-12-01T10:00:00Z")))
+                .isEqualTo(EmailEligibility.ELIGIBLE);
     }
 
     @Test

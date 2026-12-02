@@ -21,6 +21,8 @@ import static com.project.dacn.event.OrderEventType.ORDER_COMPLETED;
 import static com.project.dacn.event.OrderEventType.ORDER_CONFIRMED;
 import static com.project.dacn.event.OrderEventType.ORDER_EXPIRED;
 import static com.project.dacn.event.OrderEventType.ORDER_PLACED;
+import static com.project.dacn.event.OrderEventType.ORDER_REFUND_REJECTED;
+import static com.project.dacn.event.OrderEventType.ORDER_REFUND_REQUESTED;
 import static com.project.dacn.event.OrderEventType.PAYMENT_FAILED;
 import static com.project.dacn.event.OrderEventType.REFUND_REQUIRED;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -126,6 +128,22 @@ class NotificationMessageRendererTest {
         assertThat(renderer.customerMessage(failed))
                 .containsIgnoringCase("cancelled")
                 .containsIgnoringCase("failed");
+    }
+
+    @Test
+    void refundRequestAndRejectedCopyIsExact() {
+        MessageFacts requested = factsOf(ORDER_REFUND_REQUESTED, COD, OrderStatus.COMPLETED,
+                PaymentStatus.PENDING, "ORD_1", null);
+        MessageFacts rejected = factsOf(ORDER_REFUND_REJECTED, COD, OrderStatus.COMPLETED,
+                PaymentStatus.PENDING, "ORD_1", null);
+        assertThat(renderer.customerMessage(requested))
+                .isEqualTo("Order ORD_1: refund request received. We will review it.");
+        assertThat(renderer.customerMessage(rejected))
+                .isEqualTo("Order ORD_1: refund request was rejected.");
+        assertThat(renderer.companyMessage(requested))
+                .isEqualTo("Order ORD_1 requires action: refund request received.");
+        assertThat(renderer.companyMessage(rejected))
+                .isEqualTo("Order ORD_1 status update: refund request rejected.");
     }
 
     @Test

@@ -64,6 +64,9 @@ public final class NotificationMessageRenderer {
             case ORDER_COMPLETED -> "Order " + order + " was completed. Thank you for shopping with us.";
             case ORDER_SHIPPED -> "Order " + order + " shipment confirmed.";
             case ORDER_REFUNDED -> "Order " + order + " refund confirmed.";
+            case ORDER_REFUND_REQUESTED -> "Order " + order
+                    + ": refund request received. We will review it.";
+            case ORDER_REFUND_REJECTED -> "Order " + order + ": refund request was rejected.";
         };
     }
 
@@ -83,6 +86,10 @@ public final class NotificationMessageRenderer {
             case ORDER_COMPLETED -> "Order " + order + " status update: completed.";
             case ORDER_SHIPPED -> "Order " + order + " status update: shipped.";
             case ORDER_REFUNDED -> "Order " + order + " status update: refunded.";
+            case ORDER_REFUND_REQUESTED -> "Order " + order
+                    + " requires action: refund request received.";
+            case ORDER_REFUND_REJECTED -> "Order " + order
+                    + " status update: refund request rejected.";
         };
     }
 
