@@ -49,7 +49,7 @@ class OrderControllerTest {
     private OrderResponse order() {
         return new OrderResponse("ORD_1", "CUS_1", "Jane", OrderStatus.PENDING,
                 new BigDecimal("8000.00"), "addr", "Jane", "090", null, null, null, List.of(),
-                null, null, null, null, null);
+                null, null, null, null, null, null);
     }
 
     private OrderResponse orderWithItem() {
@@ -57,7 +57,7 @@ class OrderControllerTest {
                 new BigDecimal("8000.00"), null, null, null, List.of());
         return new OrderResponse("ORD_1", "CUS_1", "Jane", OrderStatus.PENDING,
                 new BigDecimal("8000.00"), "addr", "Jane", "090", null, null, null,
-                List.of(item), null, null, null, null, null);
+                List.of(item), null, null, null, null, null, null);
     }
 
     @Test

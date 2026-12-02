@@ -10,6 +10,7 @@ import com.project.dacn.repository.catalog.MediaRepository;
 import com.project.dacn.repository.catalog.VariantRepository;
 import com.project.dacn.repository.order.OrderItemRepository;
 import com.project.dacn.repository.order.OrderRepository;
+import com.project.dacn.repository.order.RefundRequestRepository;
 import com.project.dacn.repository.payment.PaymentRepository;
 import com.project.dacn.service.order.OrderLifecycleService;
 import com.project.dacn.service.order.OrderResponseAssembler;
@@ -43,6 +44,7 @@ class CustomerOrderServiceTest {
     @Mock PaymentMapper paymentMapper;
     @Mock VariantRepository variantRepository;
     @Mock MediaRepository mediaRepository;
+    @Mock RefundRequestRepository refundRequestRepository;
     @Mock PaymentRepository paymentRepository;
     @Mock GhnClient ghnClient;
     OrderService service;
@@ -50,7 +52,8 @@ class CustomerOrderServiceTest {
     @BeforeEach
     void setUp() {
         OrderResponseAssembler assembler = new OrderResponseAssembler(
-                orderItemRepository, orderMapper, paymentMapper, mediaRepository);
+                orderItemRepository, orderMapper, paymentMapper, mediaRepository,
+                refundRequestRepository);
         service = new OrderService(orderRepository, assembler,
                 mock(OrderLifecycleService.class), orderItemRepository,
                 variantRepository, paymentRepository, ghnClient);

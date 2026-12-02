@@ -3,11 +3,14 @@ package com.project.dacn;
 import com.project.dacn.common.constant.OrderStatus;
 import com.project.dacn.common.constant.PaymentMethod;
 import com.project.dacn.common.constant.PaymentStatus;
+import com.project.dacn.common.constant.RefundRequestStatus;
 import com.project.dacn.common.exception.GlobalExceptionHandler;
 import com.project.dacn.common.exception.InvalidOrderStateException;
 import com.project.dacn.common.time.DatabaseClock;
 import com.project.dacn.dto.request.order.StaffOrderStatusUpdateRequest;
 import com.project.dacn.dto.response.order.OrderResponse;
+import com.project.dacn.entity.order.Order;
+import com.project.dacn.entity.order.RefundRequest;
 import com.project.dacn.event.OrderEventReason;
 import com.project.dacn.integration.shipping.ghn.GhnClient;
 import com.project.dacn.mapper.order.OrderMapper;
@@ -15,6 +18,7 @@ import com.project.dacn.mapper.payment.PaymentMapper;
 import com.project.dacn.messaging.outbox.OrderEventCodec;
 import com.project.dacn.messaging.outbox.OrderEventOutbox;
 import com.project.dacn.repository.catalog.VariantRepository;
+import com.project.dacn.repository.order.RefundRequestRepository;
 import com.project.dacn.service.order.OrderLifecycleService;
 import com.project.dacn.service.order.OrderResponseAssembler;
 import com.project.dacn.service.order.OrderService;
@@ -90,6 +94,7 @@ class OrderLifecyclePostgresTest {
     private static EntityManager entityManager;
     private static TransactionTemplate transaction;
     private static OrderService orderService;
+    private static RefundRequestRepository refundRequestRepository;
     private static VariantRepository variantRepository;
     private static ObjectMapper mapper;
 
@@ -121,6 +126,7 @@ class OrderLifecyclePostgresTest {
                     context.getBean(EntityManagerFactory.class));
             transaction = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
             orderService = context.getBean(OrderService.class);
+            refundRequestRepository = context.getBean(RefundRequestRepository.class);
             variantRepository = context.getBean(VariantRepository.class);
             assertThat(jdbc.queryForObject("""
                     select count(*) from flyway_schema_history
@@ -139,7 +145,7 @@ class OrderLifecyclePostgresTest {
         assertThat(jdbc.queryForObject("select current_database()", String.class))
                 .isEqualTo(ownedName);
         jdbc.update("""
-                truncate table event_outbox, realtime_signal_outbox, reviews,
+                truncate table event_outbox, realtime_signal_outbox, reviews, refund_requests,
                       order_items, payments, orders, cart_items, carts,
                       variant_attribute_values, variants, product_attribute_values,
                       products, customers, users, roles restart identity cascade
@@ -163,6 +169,27 @@ class OrderLifecyclePostgresTest {
                 database = null;
             }
         }
+    }
+
+    @Test
+    void refundRowPersistsAndAppearsInOrderResponse() {
+        Fixture fixture = seedOrder(OrderStatus.COMPLETED, PaymentMethod.COD,
+                PaymentStatus.PENDING, 5, 2, false);
+        RefundRequest refund = refundRequestRepository.save(RefundRequest.builder()
+                .order(entityManager.find(Order.class, fixture.orderPk()))
+                .status(RefundRequestStatus.PENDING)
+                .reason("Two fish arrived dead.")
+                .requestedAt(Instant.parse("2026-12-01T10:00:00Z"))
+                .build());
+
+        OrderResponse response = orderService.get(fixture.customerPk(), fixture.orderId());
+
+        assertThat(refund.getRefundRequestId()).startsWith("RFD_");
+        assertThat(response.refund()).isNotNull();
+        assertThat(response.refund().refundRequestId()).isEqualTo(refund.getRefundRequestId());
+        assertThat(response.refund().status()).isEqualTo(RefundRequestStatus.PENDING);
+        assertThat(response.refund().reason()).isEqualTo("Two fish arrived dead.");
+        assertThat(response.refund().decidedAt()).isNull();
     }
 
     @Test
@@ -741,7 +768,7 @@ class OrderLifecyclePostgresTest {
                 values (?, ?, ?, ?, ?)
                 """, "PAY_" + suffix, orderPk, method.name(), paymentStatus.name(), total);
         appendSeedEvent(orderPk, 1L, "ORDER_PLACED", orderId);
-        return new Fixture(orderPk, orderId, variant, variantId);
+        return new Fixture(orderPk, orderId, variant, variantId, customer);
     }
 
     private static void appendSeedEvent(long orderPk, long sequence, String type,
@@ -785,7 +812,8 @@ class OrderLifecyclePostgresTest {
         log.info("Confirmed Task5 scratch cleanup: {}", nameOf(owned));
     }
 
-    private record Fixture(long orderPk, String orderId, long variantPk, String variantId) { }
+    private record Fixture(long orderPk, String orderId, long variantPk, String variantId,
+                           long customerPk) { }
 
     private record EventRow(long orderSequence, String eventType, String payload) { }
 

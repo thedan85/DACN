@@ -27,6 +27,7 @@ import com.project.dacn.repository.catalog.MediaRepository;
 import com.project.dacn.repository.catalog.VariantRepository;
 import com.project.dacn.repository.order.OrderItemRepository;
 import com.project.dacn.repository.order.OrderRepository;
+import com.project.dacn.repository.order.RefundRequestRepository;
 import com.project.dacn.repository.payment.PaymentRepository;
 import com.project.dacn.service.order.OrderLifecycleService;
 import com.project.dacn.service.order.OrderResponseAssembler;
@@ -78,6 +79,9 @@ class StaffOrderServiceTest {
     MediaRepository mediaRepository;
 
     @Mock
+    RefundRequestRepository refundRequestRepository;
+
+    @Mock
     OrderEventOutbox outbox;
 
     @Mock
@@ -95,7 +99,8 @@ class StaffOrderServiceTest {
     @BeforeEach
     void setUp() {
         OrderResponseAssembler responseAssembler = new OrderResponseAssembler(
-                orderItemRepository, orderMapper, paymentMapper, mediaRepository);
+                orderItemRepository, orderMapper, paymentMapper, mediaRepository,
+                refundRequestRepository);
         OrderLifecycleService lifecycleService = new OrderLifecycleService(
                 orderRepository, paymentRepository, orderItemRepository,
                 variantRepository, responseAssembler, outbox, clock,

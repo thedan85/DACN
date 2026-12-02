@@ -5,6 +5,7 @@ import com.project.dacn.dto.request.order.OrderItemCreateRequest;
 import com.project.dacn.dto.request.order.OrderUpdateRequest;
 import com.project.dacn.dto.response.order.OrderItemResponse;
 import com.project.dacn.dto.response.order.OrderResponse;
+import com.project.dacn.dto.response.order.RefundResponse;
 import com.project.dacn.dto.response.payment.PaymentResponse;
 import com.project.dacn.entity.order.Order;
 import com.project.dacn.entity.order.OrderItem;
@@ -35,6 +36,7 @@ public interface OrderMapper {
 
     @Mapping(target = "items", ignore = true)
     @Mapping(target = "payment", ignore = true)
+    @Mapping(target = "refund", ignore = true)
     @Mapping(source = "customer.customerId", target = "customerId")
     @Mapping(source = "customer.name", target = "customerName")
     OrderResponse toOrderResponse(Order order);
@@ -45,13 +47,18 @@ public interface OrderMapper {
 
     default OrderResponse toOrderResponse(Order order, List<OrderItemResponse> items,
             PaymentResponse payment) {
+        return toOrderResponse(order, items, payment, null);
+    }
+
+    default OrderResponse toOrderResponse(Order order, List<OrderItemResponse> items,
+            PaymentResponse payment, RefundResponse refund) {
         OrderResponse base = toOrderResponse(order);
         return new OrderResponse(base.orderId(), base.customerId(), base.customerName(),
                 base.status(), base.total(), base.address(), base.recipientName(),
                 base.phone(), base.shippingProvince(), base.shippingWard(),
                 base.ghnOrderCode(), items == null ? List.of() : items,
                 base.createdAt(), base.updatedAt(), payment,
-                base.paymentExpiresAt(), base.cancellationReason());
+                base.paymentExpiresAt(), base.cancellationReason(), refund);
     }
 
     @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)

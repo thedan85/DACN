@@ -2,15 +2,18 @@ package com.project.dacn.service.order;
 
 import com.project.dacn.dto.response.order.OrderItemResponse;
 import com.project.dacn.dto.response.order.OrderResponse;
+import com.project.dacn.dto.response.order.RefundResponse;
 import com.project.dacn.dto.response.payment.PaymentResponse;
 import com.project.dacn.entity.catalog.Media;
 import com.project.dacn.entity.catalog.Variant;
 import com.project.dacn.entity.order.Order;
 import com.project.dacn.entity.order.OrderItem;
+import com.project.dacn.entity.order.RefundRequest;
 import com.project.dacn.mapper.order.OrderMapper;
 import com.project.dacn.mapper.payment.PaymentMapper;
 import com.project.dacn.repository.catalog.MediaRepository;
 import com.project.dacn.repository.order.OrderItemRepository;
+import com.project.dacn.repository.order.RefundRequestRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -20,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -34,6 +38,7 @@ public class OrderResponseAssembler {
     private final OrderMapper orderMapper;
     private final PaymentMapper paymentMapper;
     private final MediaRepository mediaRepository;
+    private final RefundRequestRepository refundRequestRepository;
 
     public List<OrderResponse> toResponses(List<Order> orders) {
         if (orders.isEmpty()) {
@@ -91,6 +96,9 @@ public class OrderResponseAssembler {
                         Order::getOrderId,
                         order -> paymentMapper.toPaymentResponse(order.getPayment()),
                         (first, second) -> first));
+        Map<String, RefundRequest> refunds = refundRequestRepository
+                .findByOrder_OrderIdIn(orderIds).stream()
+                .collect(Collectors.toMap(r -> r.getOrder().getOrderId(), Function.identity()));
 
         return orders.stream()
                 .map(order -> {
@@ -109,12 +117,21 @@ public class OrderResponseAssembler {
                             })
                             .toList();
                     return orderMapper.toOrderResponse(order, items,
-                            paymentsByOrder.get(order.getOrderId()));
+                            paymentsByOrder.get(order.getOrderId()),
+                            toRefundResponse(refunds.get(order.getOrderId())));
                 })
                 .toList();
     }
 
     public OrderResponse toResponse(Order order) {
         return toResponses(List.of(order)).get(0);
+    }
+
+    private static RefundResponse toRefundResponse(RefundRequest refund) {
+        if (refund == null) {
+            return null;
+        }
+        return new RefundResponse(refund.getRefundRequestId(), refund.getStatus(),
+                refund.getReason(), refund.getRequestedAt(), refund.getDecidedAt());
     }
 }

@@ -49,7 +49,8 @@ import java.util.List;
             "updatedAt": "2026-10-27T02:57:14.486697Z"
           },
           "paymentExpiresAt": null,
-          "cancellationReason": null
+          "cancellationReason": null,
+          "refund": null
         }
         """)
 public record OrderResponse(
@@ -69,5 +70,6 @@ public record OrderResponse(
         Instant updatedAt,
         PaymentResponse payment,
         Instant paymentExpiresAt,
-        OrderEventReason cancellationReason) {
+        OrderEventReason cancellationReason,
+        RefundResponse refund) {
 }
