@@ -84,6 +84,10 @@ public class Order extends BaseEntity {
     @Column(name = "ghn_order_code", unique = true, length = 50)
     private String ghnOrderCode;
 
+    /** Durable deadline for completing an order after GHN first reports delivery. */
+    @Column(name = "ghn_completion_due_at")
+    private Instant ghnCompletionDueAt;
+
     @Override
     protected String getBusinessId() {
         return orderId;

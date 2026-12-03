@@ -29,6 +29,7 @@ public interface OrderMapper {
     @Mapping(target = "paymentExpiresAt", ignore = true)
     @Mapping(target = "cancellationReason", ignore = true)
     @Mapping(target = "stockReleasedAt", ignore = true)
+    @Mapping(target = "ghnCompletionDueAt", ignore = true)
     @Mapping(source = "province", target = "shippingProvince")
     @Mapping(source = "ward", target = "shippingWard")
     @Mapping(target = "ghnOrderCode", ignore = true)
@@ -71,6 +72,7 @@ public interface OrderMapper {
     @Mapping(target = "paymentExpiresAt", ignore = true)
     @Mapping(target = "cancellationReason", ignore = true)
     @Mapping(target = "stockReleasedAt", ignore = true)
+    @Mapping(target = "ghnCompletionDueAt", ignore = true)
     void updateOrder(OrderUpdateRequest request, @MappingTarget Order order);
 
     @Mapping(target = "id", ignore = true)

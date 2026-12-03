@@ -32,6 +32,7 @@ import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -259,6 +260,14 @@ public class OrderService {
             log.warn("Ignoring DELIVERED for unpaid order {}", order.getOrderId());
             return;
         }
+        if (order.getStatus() == OrderStatus.CONFIRMED) {
+            order.setStatus(OrderStatus.SHIPPING);
+            orderLifecycleService.recordShipmentStatus(order, payment, Duration.ofSeconds(10));
+            return;
+        }
+        if (!orderLifecycleService.canCompleteGhnDeliveryNow(order)) {
+            return;
+        }
         order.setStatus(OrderStatus.COMPLETED);
         orderLifecycleService.recordShipmentStatus(order, payment);
     }
@@ -282,6 +291,7 @@ public class OrderService {
 
     private void cancel(Order order) {
         order.setStatus(OrderStatus.CANCELLED);
+        order.setGhnCompletionDueAt(null);
         restock(order);
         failPendingPayment(order.getOrderId());
     }

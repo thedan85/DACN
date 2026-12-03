@@ -32,6 +32,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
@@ -181,6 +182,7 @@ public class OrderLifecycleService {
         Instant occurredAt = clock.now();
         settleCodOnCompletion(payment, occurredAt);
         order.setStatus(OrderStatus.COMPLETED);
+        order.setGhnCompletionDueAt(null);
         append(order, payment, OrderEventType.ORDER_COMPLETED, null,
                 occurredAt, "ADMIN_COMPLETE");
         return responseAssembler.toResponse(order);
@@ -203,6 +205,7 @@ public class OrderLifecycleService {
             return;
         }
         order.setStatus(OrderStatus.COMPLETED);
+        order.setGhnCompletionDueAt(null);
         append(order, payment, OrderEventType.ORDER_COMPLETED, null, clock.now(), "AUTO_DEMO_COMPLETE");
     }
 
@@ -290,16 +293,30 @@ public class OrderLifecycleService {
     /** The caller holds the order lock; append the shipment fact in that same transaction. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void recordShipmentStatus(Order order, Payment payment) {
+        recordShipmentStatus(order, payment, null);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordShipmentStatus(Order order, Payment payment, Duration completionDelay) {
         OrderEventType type = switch (order.getStatus()) {
             case SHIPPING -> OrderEventType.ORDER_SHIPPED;
             case COMPLETED -> OrderEventType.ORDER_COMPLETED;
             default -> throw new IllegalArgumentException("not a shipment status: " + order.getStatus());
         };
         Instant occurredAt = clock.now();
-        if (type == OrderEventType.ORDER_COMPLETED) {
+        if (type == OrderEventType.ORDER_SHIPPED && completionDelay != null) {
+            order.setGhnCompletionDueAt(occurredAt.plus(completionDelay));
+        } else if (type == OrderEventType.ORDER_COMPLETED) {
+            order.setGhnCompletionDueAt(null);
             settleCodOnCompletion(payment, occurredAt);
         }
-        append(order, payment, type, null, occurredAt, "GHN_STATUS");
+        append(order, payment, type, null, occurredAt,
+                completionDelay == null ? "GHN_STATUS" : OrderEvent.GHN_STATUS_DISPLAY_WINDOW_ENTRY_POINT);
+    }
+
+    public boolean canCompleteGhnDeliveryNow(Order order) {
+        Instant dueAt = order.getGhnCompletionDueAt();
+        return dueAt == null || !clock.now().isBefore(dueAt);
     }
 
     /** Only verified provider callbacks may enter this order-first transaction. */

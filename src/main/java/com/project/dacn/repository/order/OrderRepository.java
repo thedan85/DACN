@@ -99,6 +99,9 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
      * Serializes staff decisions with payment settlement: both lock the same
      * order row, so an order cannot be cancelled and paid at the same time.
      */
+    List<Order> findByStatusAndGhnCompletionDueAtLessThanEqualAndGhnOrderCodeIsNotNullOrderByIdAsc(
+            OrderStatus status, Instant dueAt, Pageable pageable);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from Order o where o.orderId = :orderId")
     Optional<Order> findWithLockByOrderId(@Param("orderId") String orderId);
