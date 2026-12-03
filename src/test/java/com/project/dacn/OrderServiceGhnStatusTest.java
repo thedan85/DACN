@@ -147,6 +147,8 @@ class OrderServiceGhnStatusTest {
         when(paymentRepository.findByOrder_OrderId("ORD_1")).thenReturn(Optional.of(payment));
         service.applyGhnEvent("GHN-1", null, DELIVERED);
         assertThat(order.getStatus()).isEqualTo(OrderStatus.COMPLETED);
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.CONFIRMED);
+        assertThat(payment.getPaidAt()).isEqualTo(Instant.parse("2026-11-30T10:00:00Z"));
     }
 
     @Test

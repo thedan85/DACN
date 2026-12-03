@@ -339,6 +339,26 @@ class StaffOrderServiceTest {
     }
 
     @Test
+    void paidOnlineCompletionKeepsPaymentConfirmed() {
+        Order order = order(OrderStatus.CONFIRMED);
+        Instant paidAt = Instant.parse("2026-11-11T09:00:00Z");
+        Payment payment = payment(order, PaymentStatus.CONFIRMED, PaymentMethod.E_WALLET);
+        payment.setPaidAt(paidAt);
+        order.setPayment(payment);
+        when(orderRepository.findWithLockByOrderId("ORD_1")).thenReturn(Optional.of(order));
+        when(paymentRepository.findWithLockByOrder_OrderId("ORD_1"))
+                .thenReturn(Optional.of(payment));
+        when(clock.now()).thenReturn(Instant.parse("2026-11-12T10:00:00Z"));
+        when(orderItemRepository.findByOrder_OrderIdIn(List.of("ORD_1"))).thenReturn(List.of());
+
+        service.completeByAdmin("ORD_1");
+
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.CONFIRMED);
+        assertThat(payment.getPaidAt()).isEqualTo(paidAt);
+        verify(paymentRepository, never()).settle(anyString(), any(), any(), any(), any());
+    }
+
+    @Test
     void staffCannotSetOtherStatuses() {
         assertThatThrownBy(() -> service.updateStatusByStaff("ORD_1",
                 new StaffOrderStatusUpdateRequest(OrderStatus.SHIPPING)))
@@ -364,6 +384,8 @@ class StaffOrderServiceTest {
 
         assertThat(response.status()).isEqualTo(OrderStatus.COMPLETED);
         assertThat(order.getStatus()).isEqualTo(OrderStatus.COMPLETED);
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.CONFIRMED);
+        assertThat(payment.getPaidAt()).isEqualTo(Instant.parse("2026-11-12T10:00:00Z"));
         assertThat(order.getEventSequence()).isEqualTo(2L);
         verify(variantRepository, never()).incrementStockNative(any(), anyInt());
         verify(paymentRepository, never()).settle(anyString(), any(), any(), any(), any());

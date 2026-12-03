@@ -410,7 +410,7 @@ class OrderLifecyclePostgresTest {
     }
 
     @Test
-    void eligibleCodCompletionPreservesDuePaymentAndWritesOneFact() {
+    void eligibleCodCompletionCollectsCashAndWritesOneFact() {
         Fixture fixture = seedOrder(OrderStatus.PENDING, PaymentMethod.COD,
                 PaymentStatus.PENDING, 5, 2, false);
 
@@ -419,15 +419,15 @@ class OrderLifecyclePostgresTest {
         assertThat(response.status()).isEqualTo(OrderStatus.COMPLETED);
         assertThat(orderStatus(fixture.orderPk())).isEqualTo(OrderStatus.COMPLETED);
         assertThat(variantStock(fixture.variantPk())).isEqualTo(5);
-        assertThat(paymentStatus(fixture.orderPk())).isEqualTo(PaymentStatus.PENDING);
-        assertThat(paymentPaidAt(fixture.orderPk())).isNull();
+        assertThat(paymentStatus(fixture.orderPk())).isEqualTo(PaymentStatus.CONFIRMED);
+        assertThat(paymentPaidAt(fixture.orderPk())).isNotNull();
         assertThat(paymentTransactionId(fixture.orderPk())).isNull();
         assertThat(eventSequence(fixture.orderPk())).isEqualTo(2L);
         List<EventRow> events = events(fixture.orderPk());
         assertThat(events).extracting(EventRow::eventType)
                 .containsExactly("ORDER_PLACED", "ORDER_COMPLETED");
         assertPayload(events.get(1), "ORDER_COMPLETED", 2L,
-                OrderStatus.COMPLETED, PaymentStatus.PENDING, PaymentMethod.COD,
+                OrderStatus.COMPLETED, PaymentStatus.CONFIRMED, PaymentMethod.COD,
                 null, "ADMIN_COMPLETE");
 
         assertThatThrownBy(() -> complete(fixture))
@@ -645,7 +645,8 @@ class OrderLifecyclePostgresTest {
         complete(fixture);
 
         assertThat(orderStatus(fixture.orderPk())).isEqualTo(OrderStatus.COMPLETED);
-        assertThat(paymentStatus(fixture.orderPk())).isEqualTo(PaymentStatus.PENDING);
+        assertThat(paymentStatus(fixture.orderPk())).isEqualTo(PaymentStatus.CONFIRMED);
+        assertThat(paymentPaidAt(fixture.orderPk())).isNotNull();
         assertThat(eventSequence(fixture.orderPk())).isEqualTo(3L);
         List<EventRow> events = events(fixture.orderPk());
         assertThat(events).extracting(EventRow::eventType)
@@ -656,7 +657,7 @@ class OrderLifecyclePostgresTest {
                 OrderStatus.CONFIRMED, PaymentStatus.PENDING, PaymentMethod.COD,
                 null, "STAFF_ACCEPT_COD");
         assertPayload(events.get(2), "ORDER_COMPLETED", 3L,
-                OrderStatus.COMPLETED, PaymentStatus.PENDING, PaymentMethod.COD,
+                OrderStatus.COMPLETED, PaymentStatus.CONFIRMED, PaymentMethod.COD,
                 null, "ADMIN_COMPLETE");
     }
 

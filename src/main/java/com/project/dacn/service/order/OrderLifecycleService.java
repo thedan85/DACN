@@ -153,7 +153,8 @@ public class OrderLifecycleService {
 
     /**
      * Admin manual completion. Online orders need received money; COD orders
-     * stay eligible while their payment is due. Stock and payment are untouched.
+     * stay eligible while their payment is due, and completion records the
+     * cash as received. Stock is untouched.
      */
     @Transactional
     public OrderResponse complete(String orderId) {
@@ -178,6 +179,7 @@ public class OrderLifecycleService {
         }
 
         Instant occurredAt = clock.now();
+        settleCodOnCompletion(payment, occurredAt);
         order.setStatus(OrderStatus.COMPLETED);
         append(order, payment, OrderEventType.ORDER_COMPLETED, null,
                 occurredAt, "ADMIN_COMPLETE");
@@ -273,7 +275,11 @@ public class OrderLifecycleService {
             case COMPLETED -> OrderEventType.ORDER_COMPLETED;
             default -> throw new IllegalArgumentException("not a shipment status: " + order.getStatus());
         };
-        append(order, payment, type, null, clock.now(), "GHN_STATUS");
+        Instant occurredAt = clock.now();
+        if (type == OrderEventType.ORDER_COMPLETED) {
+            settleCodOnCompletion(payment, occurredAt);
+        }
+        append(order, payment, type, null, occurredAt, "GHN_STATUS");
     }
 
     /** Only verified provider callbacks may enter this order-first transaction. */
@@ -511,6 +517,15 @@ public class OrderLifecycleService {
         if (order.getStockReleasedAt() != null) {
             throw new InvalidOrderStateException(
                     "order stock already released: " + order.getOrderId());
+        }
+    }
+
+    /** COD cash is collected on delivery, so completing records it as received. */
+    private static void settleCodOnCompletion(Payment payment, Instant occurredAt) {
+        if (payment.getMethod() == PaymentMethod.COD
+                && payment.getStatus() == PaymentStatus.PENDING) {
+            payment.setStatus(PaymentStatus.CONFIRMED);
+            payment.setPaidAt(occurredAt);
         }
     }
 
