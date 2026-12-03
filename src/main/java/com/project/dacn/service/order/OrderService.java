@@ -132,13 +132,20 @@ public class OrderService {
     // shortcut: the GHN call holds the order lock for at most the read timeout; move it outside the transaction if ship traffic grows.
     @Transactional
     public OrderResponse shipOrder(String orderId, ShipOrderRequest request) {
+        return shipOrderWithOutcome(orderId, request).order();
+    }
+
+    public record ShipmentBooking(OrderResponse order, boolean alreadyBooked) {}
+
+    @Transactional
+    public ShipmentBooking shipOrderWithOutcome(String orderId, ShipOrderRequest request) {
         Order order = orderRepository.findWithLockByOrderId(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("order not found: " + orderId));
         if (StringUtils.hasText(order.getGhnOrderCode())
                 && (order.getStatus() == OrderStatus.CONFIRMED
                     || order.getStatus() == OrderStatus.SHIPPING
                     || order.getStatus() == OrderStatus.COMPLETED)) {
-            return responseAssembler.toResponse(order);
+            return new ShipmentBooking(responseAssembler.toResponse(order), true);
         }
         if (order.getStatus() != OrderStatus.CONFIRMED) {
             throw new InvalidOrderStateException("order is not confirmed: " + order.getStatus());
@@ -167,7 +174,7 @@ public class OrderService {
                 autoAdvance.schedule(orderId, created.orderCode());
             }
         }
-        return responseAssembler.toResponse(order);
+        return new ShipmentBooking(responseAssembler.toResponse(order), false);
     }
 
     @Transactional

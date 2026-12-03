@@ -86,6 +86,8 @@ class GhnClientTest {
     @Test
     void timedOutCreateRecoversExistingShipmentWithoutAnotherCreate() {
         server.expect(requestTo("https://ghn.test/shiip/public-api/v2/shipping-order/create"))
+                .andExpect(method(POST))
+                .andExpect(jsonPath("$.client_order_code").value("ORD_1"))
                 .andRespond(withException(new IOException("Read timed out")));
         expectRecoveredBooking("ORD_1", "GHN-RECOVERED");
 

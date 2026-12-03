@@ -74,6 +74,8 @@ public class SecurityConfig {
                                 "/api/v1/product-attributes/**", "/api/v1/variant-attributes/**",
                                 "/api/v1/media/**").permitAll()
 
+                        .requestMatchers(HttpMethod.POST, "/api/v1/webhooks/vietqr").permitAll()
+
                         // Shipping master data is read-only and comes from GHN.
                         .requestMatchers(HttpMethod.GET, "/api/v1/shipping/**").permitAll()
 
@@ -132,6 +134,7 @@ public class SecurityConfig {
                         .hasAuthority(Permissions.ORDER_READ)
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/staff/orders/**").hasAuthority(Permissions.ORDER_UPDATE)
                         .requestMatchers(HttpMethod.POST, "/api/v1/staff/orders/*/payment/confirm",
+                                "/api/v1/staff/orders/*/payment/simulate",
                                 "/api/v1/staff/orders/*/ship",
                                 "/api/v1/staff/orders/*/refund/accept",
                                 "/api/v1/staff/orders/*/refund/reject")

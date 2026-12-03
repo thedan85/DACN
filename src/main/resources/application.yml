@@ -144,6 +144,7 @@ payment:
     bank-id: ${VIETQR_BANK_ID:}
     account-no: ${VIETQR_ACCOUNT_NO:}
     account-name: ${VIETQR_ACCOUNT_NAME:}
+    webhook-secret: ${VIETQR_WEBHOOK_SECRET:}
     template: ${VIETQR_TEMPLATE:compact2}
     image-base-url: ${VIETQR_IMAGE_BASE_URL:https://img.vietqr.io/image}
 

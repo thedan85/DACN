@@ -71,6 +71,20 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("test")
 class SecurityRulesIntegrationTest {
 
+    @Test
+    @WithMockUser(authorities = "order:read")
+    void simulatorRequiresOrderUpdateEvenOutsideDev() throws Exception {
+        mockMvc.perform(post("/api/v1/staff/orders/ORD_1/payment/simulate"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(authorities = "order:update")
+    void simulatorIsAbsentOutsideDev() throws Exception {
+        mockMvc.perform(post("/api/v1/staff/orders/ORD_1/payment/simulate"))
+                .andExpect(status().isNotFound());
+    }
+
     @MockitoBean
     CatalogCache cache;
 

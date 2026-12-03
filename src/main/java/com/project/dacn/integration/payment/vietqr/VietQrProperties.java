@@ -11,6 +11,8 @@ public class VietQrProperties {
     private String bankId;
     private String accountNo;
     private String accountName;
+    @lombok.ToString.Exclude
+    private String webhookSecret;
     private String template = "compact2";
     private String imageBaseUrl = "https://img.vietqr.io/image";
 }
