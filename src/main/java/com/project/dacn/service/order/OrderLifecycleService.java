@@ -186,6 +186,26 @@ public class OrderLifecycleService {
         return responseAssembler.toResponse(order);
     }
 
+    /** Demo-only completion: verify all eligibility under the lifecycle locks. */
+    @Transactional
+    public void completeAutoDemo(String orderId) {
+        boundLockWait();
+        Order order = lockOrder(orderId);
+        Payment payment = lockPayment(orderId);
+        if (order.getStatus() == OrderStatus.COMPLETED) {
+            return;
+        }
+        if ((order.getStatus() != OrderStatus.CONFIRMED && order.getStatus() != OrderStatus.SHIPPING)
+                || order.getGhnOrderCode() == null || order.getGhnOrderCode().isBlank()
+                || payment.getMethod() != PaymentMethod.VIETQR
+                || payment.getStatus() != PaymentStatus.CONFIRMED
+                || order.getStockReleasedAt() != null) {
+            return;
+        }
+        order.setStatus(OrderStatus.COMPLETED);
+        append(order, payment, OrderEventType.ORDER_COMPLETED, null, clock.now(), "AUTO_DEMO_COMPLETE");
+    }
+
     /** Customer request: one audited PENDING refund row for a completed, owned order. */
     @Transactional
     public OrderResponse requestRefund(Long customerId, String orderId, String reason) {
@@ -285,6 +305,17 @@ public class OrderLifecycleService {
     /** Only verified provider callbacks may enter this order-first transaction. */
     @Transactional
     public Result settleOnline(String orderId, BigDecimal amount, boolean success, String transactionId) {
+        return settleOnlineInternal(orderId, amount, success, transactionId, false);
+    }
+
+    /** Simulation is ignored if cancellation or expiry won the lifecycle lock. */
+    @Transactional
+    public Result settleOnlineDemo(String orderId, BigDecimal amount, String transactionId) {
+        return settleOnlineInternal(orderId, amount, true, transactionId, true);
+    }
+
+    private Result settleOnlineInternal(String orderId, BigDecimal amount, boolean success,
+                                        String transactionId, boolean demo) {
         boundLockWait();
         if (orderId == null || orderId.isBlank()) {
             return Result.NOT_FOUND;
@@ -311,6 +342,10 @@ public class OrderLifecycleService {
             // Never overwrite received-money evidence, even on a conflicting later callback.
             return Result.ALREADY_SETTLED;
         }
+        if (demo && (status != PaymentStatus.PENDING || order.getStatus() != OrderStatus.PENDING
+                || order.getStockReleasedAt() != null)) {
+            return Result.SKIPPED;
+        }
         if (payment.getMethod() == null || payment.getPaidAt() != null
                 || payment.getTransactionId() != null
                 || order.getTotal() == null || payment.getAmount().compareTo(order.getTotal()) != 0
@@ -331,6 +366,9 @@ public class OrderLifecycleService {
         Instant occurredAt = clock.now();
         boolean expired = reserved && reservationPolicy.isActive()
                 && !occurredAt.isBefore(order.getPaymentExpiresAt());
+        if (demo && expired) {
+            return Result.SKIPPED;
+        }
         if (expired || (reserved && !success)) {
             releaseStock(order, occurredAt, targets);
             order.setStatus(OrderStatus.CANCELLED);

@@ -1,0 +1,24 @@
+# VietQR automatic demo: progress
+
+- Read the requested design, backend/frontend results and demo guide. Existing demo uses explicit confirmation; the new feature will be disabled by default and must be clearly identified as simulated payment.
+- Scope: reuse existing webhook settlement and GHN booking; remove the specified manual buttons from Orders. No shared database or real GHN calls will be used.
+- Confirmed `@EnableScheduling` already exists. QR creation currently builds a URL without persisting a QR timestamp; only payment `createdAt` is available, so the requested fallback may confirm an order before its QR is opened.
+- Added test for old GHN auto-advance being disabled by default and explicitly enabled.
+- RED: focused GHN condition test found the old simulator enabled by default (1 failure, 1 pass); added an opt-in condition.
+- New user clarification: on `/orders`, remove all action buttons except View, superseding the earlier narrower list.
+- GREEN: `mvnw.cmd "-Dtest=GhnAutoAdvanceConditionTest" test`: 2 tests pass. Configured `GHN_AUTO_ADVANCE_ENABLED` default false.
+- Existing GHN callbacks: SHIPPING and CANCELLED do not change COMPLETED, DELIVERED is idempotent, but RETURNED may transition COMPLETED to CANCELLED and restock. No webhook behavior was changed.
+- RED: new Orders read-only action test fails as expected: a pending row currently renders View, Accept, Reject, Manual confirm, and Simulate payment.
+- RED: new auto-confirm tests fail compilation because the worker and completion entry point do not yet exist. Implemented a default-off worker with bounded parallel execution, per-order in-flight guard and lifecycle-locked completion; verification follows.
+- GREEN: focused backend worker, old GHN condition, and webhook unit tests: 14 passed. No external service was called.
+- RED then GREEN: QR modal polls the existing customer order endpoint, stops on close or final status and displays a View order link on confirmation. Focused Vitest: 13 passed; jsdom emitted its existing pseudo-element warning.
+- The admin route now uses a read-only order list with View as the only per-order action; it defaults to all statuses so completed orders and GHN codes are visible on reload. Focused UI test passes and frontend typecheck succeeds.
+- Expanded backend test run: H2 query, concurrency and webhook tests passed; two condition tests failed because Spring attempted JPA field injection into a Mockito lifecycle bean. Registered that fixture as an existing singleton to avoid inappropriate JPA post-processing; rerun pending.
+- GREEN: focused backend suite including H2 candidate filtering, lifecycle completion/idempotency, worker parallelism, profile flags and webhook concurrency: 23 tests passed. GHN was mocked.
+- Updated the demo guide with defaults, setup, teardown, booking failure/duplicate risk and unchanged GHN RETURNED behavior. The simulation can race cancellation/expiry between its recheck and the existing settlement path; documented the resulting possible `REFUND_REQUIRED`.
+- RED: H2 regression for simulated settlement after cancellation failed because a guarded entry point did not exist. Added a demo-only mode through the shared webhook and settlement implementation, rechecking pending state and expiry under the lifecycle locks; real callbacks remain unchanged. Verification pending.
+- Frontend `npm.cmd run check`: 1317 tests passed; three pre-existing lint warnings and jsdom warnings. First build compiled but exited 1 on Next.js security advisory; retry requested by Next.js.
+- GREEN after cancellation guard: focused backend suite 24 tests, zero failures; H2 in-memory and mocked GHN only.
+- `npm.cmd run build`: retry succeeded (exit 0), but Next.js warned that the installed version has a known security vulnerability and recommends upgrading. No upgrade or installation was attempted.
+- Browser verification was not run: the browser relay reports its paired browser offline. Automated component tests and build ran without contacting a backend or GHN.
+- Final focused backend run: 25 tests passed, including an H2 integration test exercising simulated webhook settlement, mocked GHN booking, and lifecycle completion together. The demo-only settlement cancellation guard passes; the real webhook path is unchanged.

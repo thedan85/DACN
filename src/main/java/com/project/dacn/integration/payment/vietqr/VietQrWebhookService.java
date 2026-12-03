@@ -25,6 +25,11 @@ public class VietQrWebhookService {
     public record Result(String payment, String shipment, String ghnOrderCode, String message) {}
 
     public Result handle(VietQrWebhookRequest request) {
+        return handle(request, false);
+    }
+
+    /** Internal demo callers use the same webhook flow with guarded simulated settlement. */
+    public Result handle(VietQrWebhookRequest request, boolean demo) {
         if (request == null || request.orderId() == null || request.orderId().isBlank()
                 || request.amount() == null || request.transactionId() == null || request.transactionId().isBlank()) {
             throw new IllegalArgumentException("orderId, amount and transactionId are required");
@@ -33,7 +38,9 @@ public class VietQrWebhookService {
         if (payment.getMethod() != PaymentMethod.VIETQR) {
             throw new InvalidOrderStateException("payment method is not VIETQR");
         }
-        var result = settlement.settle(request.orderId(), request.amount(), true, request.transactionId());
+        var result = demo
+                ? settlement.settleDemo(request.orderId(), request.amount(), request.transactionId())
+                : settlement.settle(request.orderId(), request.amount(), true, request.transactionId());
         if (result == PaymentSettlementService.Result.NOT_FOUND) {
             throw new ResourceNotFoundException("payment not found");
         }

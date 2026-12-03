@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
@@ -16,6 +17,13 @@ import java.util.List;
 import java.util.Optional;
 
 public interface PaymentRepository extends JpaRepository<Payment, Long> {
+    @EntityGraph(attributePaths = "order")
+    @Query("select p from Payment p where p.method = com.project.dacn.common.constant.PaymentMethod.VIETQR "
+            + "and p.status = com.project.dacn.common.constant.PaymentStatus.PENDING "
+            + "and p.order.status = com.project.dacn.common.constant.OrderStatus.PENDING "
+            + "and p.createdAt <= :cutoff order by p.createdAt, p.id")
+    List<Payment> findAutoConfirmCandidates(@Param("cutoff") Instant cutoff, Pageable pageable);
+
     Optional<Payment> findByPaymentId(String paymentId);
 
     /** Identity only: do not preload mutable payment/order state before the lifecycle lock. */
