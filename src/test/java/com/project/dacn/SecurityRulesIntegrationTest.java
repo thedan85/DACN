@@ -10,6 +10,7 @@ import com.project.dacn.integration.realtime.RealtimePrincipal;
 import com.project.dacn.repository.auth.RoleRepository;
 import com.project.dacn.repository.auth.UserRepository;
 import com.project.dacn.security.JwtService;
+import com.project.dacn.security.Permissions;
 import com.project.dacn.security.RateLimiter;
 import com.project.dacn.integration.shipping.ghn.GhnClient;
 import com.project.dacn.service.catalog.CatalogCache;
@@ -399,6 +400,26 @@ class SecurityRulesIntegrationTest {
     @Test
     @WithMockUser
     void staffRefundDecisionsRequireOrderUpdateAuthority() throws Exception {
+        mockMvc.perform(post("/api/v1/staff/orders/ORD_1/refund/accept"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+        mockMvc.perform(post("/api/v1/staff/orders/ORD_1/refund/reject"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+    }
+
+    @Test
+    @WithMockUser(authorities = Permissions.ORDER_UPDATE)
+    void staffRefundDecisionsPassOrderUpdateAuthority() throws Exception {
+        mockMvc.perform(post("/api/v1/staff/orders/ORD_1/refund/accept"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/v1/staff/orders/ORD_1/refund/reject"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @WithMockUser(authorities = Permissions.ORDER_READ)
+    void staffRefundDecisionsRejectOtherAuthorities() throws Exception {
         mockMvc.perform(post("/api/v1/staff/orders/ORD_1/refund/accept"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(403));
