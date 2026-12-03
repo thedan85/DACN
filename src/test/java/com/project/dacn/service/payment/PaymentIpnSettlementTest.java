@@ -46,6 +46,15 @@ class PaymentIpnSettlementTest {
                 .thenReturn(PaymentSettlementService.Result.REFUND_REQUIRED);
         assertThat(service.handleIpn(callback("15000000", true)).name()).isEqualTo("REFUND_REQUIRED");
     }
+    @Test void demoOnlySkippedResultIsNotAcknowledgedAsAnIpn() {
+        when(payments.findOrderIdByPaymentId("PAY_7")).thenReturn(Optional.of("ORD_9"));
+        when(settlement.settle("ORD_9", new BigDecimal("150000.00"), true, "TX_7"))
+                .thenReturn(PaymentSettlementService.Result.SKIPPED);
+        assertThatThrownBy(() -> service.handleIpn(callback("15000000", true)))
+                .isExactlyInstanceOf(IllegalStateException.class)
+                .hasMessage("unexpected settlement result for VNPay IPN: SKIPPED");
+    }
+
     @Test void reviewExceptionPropagatesInsteadOfAcknowledgingSuccess() {
         when(payments.findOrderIdByPaymentId("PAY_7")).thenReturn(Optional.of("ORD_9"));
         when(settlement.settle("ORD_9", new BigDecimal("150000.00"), true, "TX_7"))
