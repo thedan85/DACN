@@ -15,6 +15,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import java.math.BigDecimal;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 @DataJpaTest
@@ -35,7 +37,8 @@ class ProductBusinessIdTest {
     private ProductRepository productRepo;
 
     private static ProductCreateRequest create(String name) {
-        return new ProductCreateRequest(name, "desc", null, null, null, null);
+        return new ProductCreateRequest(name, "desc", null, null, null, null,
+                new BigDecimal("10000"), 0);
     }
 
     @Test

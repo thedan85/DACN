@@ -19,6 +19,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import java.math.BigDecimal;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -40,7 +42,8 @@ class ProductSlugTest {
     private ProductRepository repo;
 
     private static ProductCreateRequest create(String name, String slug) {
-        return new ProductCreateRequest(name, "desc", null, null, slug, null);
+        return new ProductCreateRequest(name, "desc", null, null, slug, null,
+                new BigDecimal("10000"), 0);
     }
 
     private static ProductUpdateRequest update(String name, String slug) {
@@ -143,13 +146,13 @@ class ProductSlugTest {
     }
 
     @Test
-    void deletedProductSlugRemainsReserved() {
+    void deletedProductSlugCanBeReused() {
         ProductResponse created = service.create(create("Ember Tetra", null));
         service.delete(created.productId());
 
         ProductResponse replacement = service.create(create("Ember Tetra", null));
 
-        assertThat(replacement.slug()).isEqualTo("ember-tetra-2");
+        assertThat(replacement.slug()).isEqualTo("ember-tetra");
     }
 
     @Test

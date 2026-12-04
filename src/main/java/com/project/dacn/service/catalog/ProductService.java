@@ -19,6 +19,7 @@ import com.project.dacn.service.engagement.ReviewService;
 import com.project.dacn.entity.catalog.Category;
 import com.project.dacn.entity.catalog.Media;
 import com.project.dacn.entity.catalog.Product;
+import com.project.dacn.entity.catalog.Variant;
 import com.project.dacn.mapper.catalog.CatalogMapper;
 import com.project.dacn.repository.catalog.CategoryRepository;
 import com.project.dacn.repository.catalog.MediaRepository;
@@ -324,7 +325,8 @@ public class ProductService {
                 })
                 // The storefront selects variants[0], so keep the default form first.
                 .sorted(Comparator.comparingInt(variant ->
-                        variant.variantId().equals(product.slug() + "-default") ? 0 : 1))
+                        variant.variantId().equals(product.slug() + "-default")
+                                || variant.variantId().equals(product.productId() + "-default") ? 0 : 1))
                 .toList();
         PageResponse<ReviewResponse> reviews = reviewService.listForProduct(
                 product.productId(), includeHidden, reviewPage);
@@ -336,9 +338,7 @@ public class ProductService {
         // Resolve the category before mapping so a bad categoryId fails with 404
         // before any entity state is built.
         Category category = request.categoryId() == null ? null
-                : categoryRepo.findByCategoryId(request.categoryId())
-                        .orElseThrow(() -> new ResourceNotFoundException(
-                                "category not found: " + request.categoryId()));
+                : requireLeafCategory(request.categoryId());
 
         Product entity = mapper.toProduct(request);
         entity.setName(normalizeName(request.name()));
@@ -353,10 +353,25 @@ public class ProductService {
         // column is satisfied, then we rewrite it to the readable form.
         entity = repo.saveAndFlush(entity);
         entity.setProductId("PRD_" + entity.getId());
-        // A freshly created product has no variants yet, so skip the price
-        // lookup here: querying would auto-flush the changed natural id and
-        // Hibernate rejects that before the transaction commits.
-        ProductResponse response = toResponse(repo.save(entity), null);
+        // A full-length slug leaves no room for the suffix, and trimming it
+        // would collide across products; the unique product id stays unique.
+        // The product id is unique forever, unlike a slug that deletion releases.
+        String variantId = entity.getProductId() + "-default";
+        Variant variant = Variant.builder()
+                .variantId(variantId)
+                .sku(variantId)
+                .price(request.price())
+                .stock(request.stock() == null ? 0 : request.stock())
+                .product(entity)
+                .build();
+        // Do not flush here: the product's natural id was just rewritten, and
+        // an auto-flush would be rejected before the transaction commits.
+        variantRepo.save(variant);
+        // The created product now has exactly this variant, so its range is
+        // known without the query that would trigger that auto-flush.
+        ProductPriceRange range = new ProductPriceRange(entity.getId(),
+                request.price(), request.price(), variant.getStock().longValue());
+        ProductResponse response = toResponse(repo.save(entity), range);
         cache.bumpAfterCommit(CatalogCacheKeys.PRODUCT_SCOPE, CatalogCacheKeys.VARIANT_SCOPE);
         return response;
     }
@@ -375,9 +390,7 @@ public class ProductService {
             entity.setThumbnail(resolveThumbnail(entity, request.thumbnailMediaId()));
         }
         if (request.categoryId() != null) {
-            entity.setCategory(categoryRepo.findByCategoryId(request.categoryId())
-                    .orElseThrow(() -> new ResourceNotFoundException(
-                            "category not found: " + request.categoryId())));
+            entity.setCategory(requireLeafCategory(request.categoryId()));
         }
         // PATCH merge: null categoryId means "not provided", keep existing.
         ProductResponse response = toResponse(repo.save(entity));
@@ -406,9 +419,7 @@ public class ProductService {
             entity.setThumbnail(null);
         }
         if (request.categoryId() != null) {
-            entity.setCategory(categoryRepo.findByCategoryId(request.categoryId())
-                    .orElseThrow(() -> new ResourceNotFoundException(
-                            "category not found: " + request.categoryId())));
+            entity.setCategory(requireLeafCategory(request.categoryId()));
         } else {
             entity.setCategory(null);
         }
@@ -419,9 +430,21 @@ public class ProductService {
 
     public void delete(String productId) {
         Product entity = require(productId);
+        // The row stays for audit, but its public slug is released for reuse.
+        entity.setSlug(tombstoneSlug(entity));
         entity.setStatus(ProductStatus.DELETED);
         repo.save(entity);
         cache.bumpAfterCommit(CatalogCacheKeys.PRODUCT_SCOPE, CatalogCacheKeys.VARIANT_SCOPE);
+    }
+
+    private Category requireLeafCategory(String categoryId) {
+        Category category = categoryRepo.findByCategoryId(categoryId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "category not found: " + categoryId));
+        if (categoryRepo.existsByParent_CategoryId(categoryId)) {
+            throw new IllegalArgumentException("product category must be a leaf category");
+        }
+        return category;
     }
 
     private PageResponse<ProductResponse> toPageResponse(Page<Product> page) {
@@ -681,8 +704,25 @@ public class ProductService {
     }
 
     /**
-     * Auto-generated slugs must not collide with live or soft-deleted rows,
-     * because the DB unique index reserves deleted products' slugs too.
+     * Replaces the public slug with a unique tombstone so a later product may
+     * reuse it. The surrogate id keeps every tombstone distinct.
+     */
+    private String tombstoneSlug(Product entity) {
+        String base = "deleted-" + entity.getId() + "-" + entity.getSlug();
+        if (base.length() > MAX_SLUG_LENGTH) {
+            base = base.substring(0, MAX_SLUG_LENGTH);
+        }
+        base = base.replaceAll("-+$", "");
+        String candidate = base;
+        int suffix = 2;
+        while (repo.countBySlugIncludingDeleted(candidate) > 0) {
+            candidate = withSuffix(base, suffix++);
+        }
+        return candidate;
+    }
+
+    /**
+     * Auto-generated slugs must not collide with rows that still hold a slug.
      */
     private String nextAvailableSlug(String base) {
         String candidate = base;

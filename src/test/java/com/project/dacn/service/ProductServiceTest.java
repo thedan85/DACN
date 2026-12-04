@@ -13,6 +13,7 @@ import com.project.dacn.dto.response.catalog.ProductResponse;
 import com.project.dacn.dto.response.catalog.VariantAttributeValueResponse;
 import com.project.dacn.dto.response.catalog.VariantDetailResponse;
 import com.project.dacn.dto.response.engagement.ReviewResponse;
+import com.project.dacn.entity.catalog.Category;
 import com.project.dacn.entity.catalog.Media;
 import com.project.dacn.entity.catalog.Product;
 import com.project.dacn.entity.catalog.Variant;
@@ -304,19 +305,103 @@ class ProductServiceTest {
     }
 
     @Test
-    void deleteSetsStatusDeleted() {
-        Product p = Product.builder().productId("p").slug("p").name("P").description("d").build();
+    void deleteSetsStatusDeletedAndReleasesSlug() {
+        Product p = Product.builder()
+                .id(1L)
+                .productId("PRD_1")
+                .slug("p")
+                .name("P")
+                .description("d")
+                .build();
         when(repo.findByProductId("p")).thenReturn(Optional.of(p));
         service.delete("p");
         assertThat(p.getStatus()).isEqualTo(ProductStatus.DELETED);
+        assertThat(p.getSlug()).isEqualTo("deleted-1-p");
     }
 
     @Test
     void createWithMissingCategoryThrowsNotFound() {
         when(categoryRepo.findByCategoryId("gone")).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.create(
-                new ProductCreateRequest("P", "d", null, "gone", null, null)))
+                new ProductCreateRequest("P", "d", null, "gone", null, null,
+                        new BigDecimal("10000"), 0)))
                 .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void createRejectsCategoryWithChildren() {
+        Category parent = mock(Category.class);
+        when(categoryRepo.findByCategoryId("parent")).thenReturn(Optional.of(parent));
+        when(categoryRepo.existsByParent_CategoryId("parent")).thenReturn(true);
+
+        assertThatThrownBy(() -> service.create(
+                new ProductCreateRequest("P", "d", null, "parent", null, null,
+                        new BigDecimal("10000"), 0)))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void createAllowsCategoryWithoutChildren() {
+        Category root = mock(Category.class);
+        when(categoryRepo.findByCategoryId("plants")).thenReturn(Optional.of(root));
+
+        Product mapped = Product.builder()
+                .name("P")
+                .slug("p")
+                .description("d")
+                .build();
+        when(mapper.toProduct(any(ProductCreateRequest.class))).thenReturn(mapped);
+        when(repo.countBySlugIncludingDeleted(any())).thenReturn(0L);
+        when(repo.saveAndFlush(mapped)).thenReturn(mapped);
+        when(repo.save(mapped)).thenReturn(mapped);
+        when(mapper.toProductResponse(mapped, new BigDecimal("10000"), new BigDecimal("10000"), 0))
+                .thenReturn(response(null, null, 0));
+
+        service.create(new ProductCreateRequest("P", "d", null, "plants", null, null,
+                new BigDecimal("10000"), 0));
+
+        assertThat(mapped.getCategory()).isSameAs(root);
+    }
+
+    @Test
+    void updateKeepsAnExistingParentCategoryWhenCategoryIsUnchanged() {
+        Product existing = product(1L);
+        Category parent = mock(Category.class);
+        existing.setCategory(parent);
+        when(repo.findByProductId("PRD_1")).thenReturn(Optional.of(existing));
+        when(repo.save(existing)).thenReturn(existing);
+        when(variantRepo.findPriceRangesByProductIds(List.of(1L))).thenReturn(List.of());
+        when(mapper.toProductResponse(existing, null, null, 0)).thenReturn(response(null, null, 0));
+
+        service.update("PRD_1", new ProductUpdateRequest(null, null, null, null, null, null, null));
+
+        assertThat(existing.getCategory()).isSameAs(parent);
+    }
+
+    @Test
+    void updateRejectsCategoryWithChildren() {
+        Product existing = product(1L);
+        Category parent = mock(Category.class);
+        when(repo.findByProductId("PRD_1")).thenReturn(Optional.of(existing));
+        when(categoryRepo.findByCategoryId("parent")).thenReturn(Optional.of(parent));
+        when(categoryRepo.existsByParent_CategoryId("parent")).thenReturn(true);
+
+        assertThatThrownBy(() -> service.update("PRD_1",
+                new ProductUpdateRequest(null, null, null, null, "parent", null, null)))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void replaceRejectsCategoryWithChildren() {
+        Product existing = product(1L);
+        Category parent = mock(Category.class);
+        when(repo.findByProductId("PRD_1")).thenReturn(Optional.of(existing));
+        when(categoryRepo.findByCategoryId("parent")).thenReturn(Optional.of(parent));
+        when(categoryRepo.existsByParent_CategoryId("parent")).thenReturn(true);
+
+        assertThatThrownBy(() -> service.replace("PRD_1",
+                new ProductUpdateRequest(null, null, null, null, "parent", null, null)))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -331,11 +416,41 @@ class ProductServiceTest {
         when(repo.countBySlugIncludingDeleted(any())).thenReturn(0L);
         when(repo.saveAndFlush(mapped)).thenReturn(mapped);
         when(repo.save(mapped)).thenReturn(mapped);
-        when(mapper.toProductResponse(mapped, null, null, 0)).thenReturn(response(null, null, 0));
+        when(mapper.toProductResponse(mapped, new BigDecimal("10000"), new BigDecimal("10000"), 0))
+                .thenReturn(response(null, null, 0));
 
-        service.create(new ProductCreateRequest("P", "d", null, null, null, null));
+        service.create(new ProductCreateRequest("P", "d", null, null, null, null,
+                new BigDecimal("10000"), 0));
 
         assertThat(mapped.getStatus()).isEqualTo(ProductStatus.ACTIVE);
+    }
+
+    @Test
+    void createSavesOneDefaultVariantWithPriceAndStock() {
+        Product mapped = Product.builder()
+                .id(42L)
+                .name("P")
+                .slug("ember-tetra")
+                .description("d")
+                .build();
+        when(mapper.toProduct(any(ProductCreateRequest.class))).thenReturn(mapped);
+        when(repo.countBySlugIncludingDeleted(any())).thenReturn(0L);
+        when(repo.saveAndFlush(mapped)).thenReturn(mapped);
+        when(repo.save(mapped)).thenReturn(mapped);
+        when(mapper.toProductResponse(mapped, new BigDecimal("199000"), new BigDecimal("199000"), 7))
+                .thenReturn(response(null, null, 0));
+
+        service.create(new ProductCreateRequest("P", "d", null, null, "ember-tetra", null,
+                new BigDecimal("199000"), 7));
+
+        ArgumentCaptor<Variant> saved = ArgumentCaptor.forClass(Variant.class);
+        verify(variantRepo, times(1)).save(saved.capture());
+        Variant variant = saved.getValue();
+        assertThat(variant.getVariantId()).isEqualTo("PRD_42-default");
+        assertThat(variant.getSku()).isEqualTo("PRD_42-default");
+        assertThat(variant.getPrice()).isEqualByComparingTo("199000");
+        assertThat(variant.getStock()).isEqualTo(7);
+        assertThat(variant.getProduct()).isSameAs(mapped);
     }
 
     @Test
@@ -629,7 +744,7 @@ class ProductServiceTest {
         when(cache.currentGeneration("product")).thenReturn(OptionalLong.empty());
         when(repo.findDetailBaseBySlug("ember-tetra")).thenReturn(List.of(
                 detailRow(null, "ember-tetra-gold", "SKU-G", "100", 5),
-                detailRow(null, "ember-tetra-default", "SKU-D", "100", 5)));
+                detailRow(null, "PRD_1-default", "SKU-D", "100", 5)));
         when(variantAttributeValueRepo.findByVariant_Product_ProductId("PRD_1"))
                 .thenReturn(List.of());
         when(mediaRepo.findByProductOrVariantProductId("PRD_1")).thenReturn(List.of());
@@ -639,7 +754,7 @@ class ProductServiceTest {
         ProductDetailResponse result = service.getDetail("ember-tetra", false, PageRequest.of(0, 20));
 
         assertThat(result.variants()).extracting(VariantDetailResponse::variantId)
-                .containsExactly("ember-tetra-default", "ember-tetra-gold");
+                .containsExactly("PRD_1-default", "ember-tetra-gold");
     }
 
     @Test

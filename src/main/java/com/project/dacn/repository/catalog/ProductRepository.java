@@ -122,7 +122,7 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
 
     /**
      * Uniqueness checks must see soft-deleted rows too: the DB unique index
-     * covers every row, so a deleted product keeps reserving its slug.
+     * covers every row, and a deleted product keeps a tombstoned slug.
      */
     @Query(value = """
             SELECT count(*) FROM products WHERE lower(product_slug) = lower(:slug)

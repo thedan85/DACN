@@ -13,6 +13,8 @@ public interface CategoryRepository extends JpaRepository<Category, Long> {
 
     Optional<Category> findBySlug(String slug);
 
+    boolean existsByParent_CategoryId(String categoryId);
+
     List<Category> findByDeletedFalse();
 
     Page<Category> findByDeletedFalse(Pageable pageable);

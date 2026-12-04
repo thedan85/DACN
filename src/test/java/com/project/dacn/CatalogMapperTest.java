@@ -35,14 +35,16 @@ class CatalogMapperTest {
     @Test
     void productCreateIgnoresBusinessIdAndCategory() {
         assertThat(mapper.toProduct(
-                new ProductCreateRequest("P", "d", "detail", "cat-1", null, null)).getProductId())
+                new ProductCreateRequest("P", "d", "detail", "cat-1", null, null,
+                        new BigDecimal("10000"), 0)).getProductId())
                 .isNull();
     }
 
     @Test
     void productCreateKeepsDraftStatus() {
         Product product = mapper.toProduct(
-                new ProductCreateRequest("P", "d", null, null, null, ProductStatus.DRAFT));
+                new ProductCreateRequest("P", "d", null, null, null, ProductStatus.DRAFT,
+                        new BigDecimal("10000"), 0));
 
         assertThat(product.getStatus()).isEqualTo(ProductStatus.DRAFT);
     }
@@ -50,7 +52,8 @@ class CatalogMapperTest {
     @Test
     void productCreateKeepsInactiveStatus() {
         Product product = mapper.toProduct(
-                new ProductCreateRequest("P", "d", null, null, null, ProductStatus.INACTIVE));
+                new ProductCreateRequest("P", "d", null, null, null, ProductStatus.INACTIVE,
+                        new BigDecimal("10000"), 0));
 
         assertThat(product.getStatus()).isEqualTo(ProductStatus.INACTIVE);
     }
