@@ -88,6 +88,7 @@ class OrderServiceGhnStatusTest {
     PaymentMapper paymentMapper = Mappers.getMapper(PaymentMapper.class);
 
     OrderService service;
+    DatabaseClock clock;
 
     Order order;
     OrderItem item;
@@ -95,7 +96,7 @@ class OrderServiceGhnStatusTest {
 
     @BeforeEach
     void setUp() {
-        DatabaseClock clock = org.mockito.Mockito.mock(DatabaseClock.class);
+        clock = org.mockito.Mockito.mock(DatabaseClock.class);
         org.mockito.Mockito.lenient().when(clock.now()).thenReturn(Instant.parse("2026-11-30T10:00:00Z"));
         OrderLifecycleService lifecycle = new OrderLifecycleService(
                 orderRepository, paymentRepository, orderItemRepository, variantRepository,
@@ -142,13 +143,40 @@ class OrderServiceGhnStatusTest {
     }
 
     @Test
-    void deliveredMovesConfirmedToCompleted() {
+    void deliveredObservedBeforeShippingKeepsCustomerOrderInShippingFirst() {
         when(orderRepository.findWithLockByGhnOrderCode("GHN-1")).thenReturn(Optional.of(order));
         when(paymentRepository.findByOrder_OrderId("ORD_1")).thenReturn(Optional.of(payment));
+
         service.applyGhnEvent("GHN-1", null, DELIVERED);
+
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.SHIPPING);
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.PENDING);
+        assertThat(payment.getPaidAt()).isNull();
+        ArgumentCaptor<OrderEvent> event = ArgumentCaptor.forClass(OrderEvent.class);
+        verify(outbox).append(eq(1L), event.capture());
+        assertThat(event.getValue().eventType()).isEqualTo(OrderEventType.ORDER_SHIPPED);
+        assertThat(event.getValue().entryPoint())
+                .isEqualTo(OrderEvent.GHN_STATUS_DISPLAY_WINDOW_ENTRY_POINT);
+    }
+
+    @Test
+    void deliveredFromConfirmedStaysShippingForTenSecondsThenCompletes() {
+        when(orderRepository.findWithLockByGhnOrderCode("GHN-1")).thenReturn(Optional.of(order));
+        when(paymentRepository.findByOrder_OrderId("ORD_1")).thenReturn(Optional.of(payment));
+
+        service.applyGhnEvent("GHN-1", null, DELIVERED);
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.SHIPPING);
+
+        when(clock.now()).thenReturn(Instant.parse("2026-11-30T10:00:09Z"));
+        service.applyGhnEvent("GHN-1", null, DELIVERED);
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.SHIPPING);
+
+        when(clock.now()).thenReturn(Instant.parse("2026-11-30T10:00:10Z"));
+        service.applyGhnEvent("GHN-1", null, DELIVERED);
+
         assertThat(order.getStatus()).isEqualTo(OrderStatus.COMPLETED);
-        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.CONFIRMED);
-        assertThat(payment.getPaidAt()).isEqualTo(Instant.parse("2026-11-30T10:00:00Z"));
+        assertThat(payment.getPaidAt()).isEqualTo(Instant.parse("2026-11-30T10:00:10Z"));
+        verify(outbox, times(2)).append(eq(1L), any(OrderEvent.class));
     }
 
     @Test

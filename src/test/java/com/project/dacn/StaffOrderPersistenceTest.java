@@ -17,6 +17,9 @@ import com.project.dacn.entity.order.OrderItem;
 import com.project.dacn.entity.payment.Payment;
 import com.project.dacn.event.OrderEventReason;
 import com.project.dacn.integration.shipping.ghn.GhnClient;
+import com.project.dacn.integration.payment.PaymentSettlementService;
+import com.project.dacn.integration.payment.vietqr.VietQrWebhookService;
+import com.project.dacn.dto.request.payment.VietQrWebhookRequest;
 import com.project.dacn.mapper.order.OrderMapper;
 import com.project.dacn.mapper.payment.PaymentMapper;
 import com.project.dacn.messaging.outbox.OrderEventOutbox;
@@ -51,10 +54,15 @@ import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 
 @DataJpaTest
 @ActiveProfiles("test")
 @Import({OrderService.class, OrderLifecycleService.class, OrderResponseAssembler.class,
+        PaymentSettlementService.class, VietQrWebhookService.class,
         StaffOrderPersistenceTest.MapperConfig.class})
 class StaffOrderPersistenceTest {
 
@@ -87,6 +95,10 @@ class StaffOrderPersistenceTest {
 
     @Autowired
     OrderService service;
+    @Autowired
+    OrderLifecycleService lifecycle;
+    @Autowired
+    VietQrWebhookService vietQrWebhook;
     @Autowired
     RoleRepository roleRepository;
     @Autowired
@@ -140,6 +152,86 @@ class StaffOrderPersistenceTest {
                 .order(order).method(PaymentMethod.COD)
                 .amount(new BigDecimal("20.00")).build());
         entityManager.flush();
+    }
+
+    @Test
+    void simulatedWebhookBooksAndCompletesThroughRealLifecycle() {
+        payment.setMethod(PaymentMethod.VIETQR);
+        order.setShippingProvince("Province");
+        order.setShippingWard("Ward");
+        entityManager.flush();
+        when(ghnClient.createOrder(any())).thenReturn(new GhnClient.CreatedOrder("GHN-DEMO", BigDecimal.ZERO));
+        var result = vietQrWebhook.handle(new VietQrWebhookRequest(
+                order.getOrderId(), payment.getAmount(), "AUTO_DEMO_" + order.getOrderId()), true);
+        assertThat(result.payment()).isEqualTo("CONFIRMED");
+        assertThat(result.shipment()).isEqualTo("CREATED");
+        lifecycle.completeAutoDemo(order.getOrderId());
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.COMPLETED);
+        assertThat(order.getGhnOrderCode()).isEqualTo("GHN-DEMO");
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.CONFIRMED);
+        assertThat(order.getEventSequence()).isEqualTo(3);
+        verify(ghnClient, times(1)).createOrder(any());
+        verify(outbox, times(2)).append(eq(order.getId()), any());
+    }
+
+    @Test
+    void autoDemoCompletionRequiresBookedConfirmedVietQrAndIsIdempotent() {
+        order.setStatus(OrderStatus.CONFIRMED);
+        payment.setMethod(PaymentMethod.VIETQR);
+        payment.setStatus(PaymentStatus.CONFIRMED);
+        entityManager.flush();
+        lifecycle.completeAutoDemo(order.getOrderId());
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.CONFIRMED);
+        order.setGhnOrderCode("GHN-TEST");
+        entityManager.flush();
+        lifecycle.completeAutoDemo(order.getOrderId());
+        lifecycle.completeAutoDemo(order.getOrderId());
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.COMPLETED);
+        assertThat(order.getEventSequence()).isEqualTo(2);
+        verify(outbox, times(1)).append(eq(order.getId()), any());
+    }
+
+    @Test
+    void autoDemoCompletionNeverCompletesRefundOrCod() {
+        order.setStatus(OrderStatus.CONFIRMED);
+        order.setGhnOrderCode("GHN-TEST");
+        payment.setStatus(PaymentStatus.CONFIRMED);
+        entityManager.flush();
+        lifecycle.completeAutoDemo(order.getOrderId());
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.CONFIRMED);
+        payment.setMethod(PaymentMethod.VIETQR);
+        payment.setStatus(PaymentStatus.REFUND_REQUIRED);
+        entityManager.flush();
+        lifecycle.completeAutoDemo(order.getOrderId());
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.CONFIRMED);
+    }
+
+    @Test
+    void simulatedConfirmationDoesNotCreateRefundEvidenceAfterCancellation() {
+        order.setStatus(OrderStatus.CANCELLED);
+        order.setStockReleasedAt(Instant.parse("2026-11-12T09:00:00Z"));
+        order.setCancellationReason(OrderEventReason.STAFF_REJECTED);
+        payment.setMethod(PaymentMethod.VIETQR);
+        payment.setStatus(PaymentStatus.FAILED);
+        entityManager.flush();
+        lifecycle.settleOnlineDemo(order.getOrderId(), payment.getAmount(), "AUTO_DEMO_" + order.getOrderId());
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.FAILED);
+        assertThat(payment.getTransactionId()).isNull();
+        assertThat(payment.getPaidAt()).isNull();
+    }
+
+    @Test
+    void autoConfirmCandidateQueryFiltersMethodStatusAndAge() {
+        payment.setMethod(PaymentMethod.VIETQR);
+        entityManager.flush();
+        assertThat(paymentRepository.findAutoConfirmCandidates(Instant.now().minusSeconds(2), PageRequest.of(0, 100)))
+                .isEmpty();
+        assertThat(paymentRepository.findAutoConfirmCandidates(Instant.now().plusSeconds(2), PageRequest.of(0, 100)))
+                .extracting(Payment::getPaymentId).containsExactly(payment.getPaymentId());
+        payment.setStatus(PaymentStatus.REFUNDED);
+        entityManager.flush();
+        assertThat(paymentRepository.findAutoConfirmCandidates(Instant.now().plusSeconds(2), PageRequest.of(0, 100)))
+                .isEmpty();
     }
 
     @Test

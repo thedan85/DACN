@@ -26,6 +26,8 @@ public record OrderEvent(
         String correlationId,
         String entryPoint) {
 
+    public static final String GHN_STATUS_DISPLAY_WINDOW_ENTRY_POINT = "GHN_STATUS_DISPLAY_WINDOW";
+
     private static final int SUPPORTED_SCHEMA_VERSION = 1;
     private static final Pattern CUSTOMER_USER_ID = Pattern.compile("[1-9]\\d*");
     private static final Pattern TOTAL = Pattern.compile("^\\d{1,8}\\.\\d{2}$");

@@ -37,7 +37,9 @@ public final class OrderNotificationPolicy {
     /** Backend-owned decision per event; no browser or event-supplied audience is accepted. */
     public ChannelDecisions channels(OrderEvent event) {
         OrderEventType type = event.eventType();
-        boolean customerEmail = switch (type) {
+        boolean displayOnlyShipping = type == OrderEventType.ORDER_SHIPPED
+                && OrderEvent.GHN_STATUS_DISPLAY_WINDOW_ENTRY_POINT.equals(event.entryPoint());
+        boolean customerEmail = !displayOnlyShipping && switch (type) {
             // No v1 email for a refund review, refund request, or admin-completed order.
             case REFUND_REQUIRED, ORDER_COMPLETED, ORDER_REFUND_REQUESTED -> false;
             default -> true;
@@ -45,7 +47,7 @@ public final class OrderNotificationPolicy {
         // Company learns of every new order and every later status change.
         boolean companyInApp = true;
         // Company email is never sent, for any event.
-        return new ChannelDecisions(true, customerEmail, companyInApp, false);
+        return new ChannelDecisions(!displayOnlyShipping, customerEmail, companyInApp, false);
     }
 
     /**

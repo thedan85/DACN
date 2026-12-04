@@ -2,6 +2,7 @@ package com.project.dacn.integration.shipping.ghn;
 
 import com.project.dacn.service.order.OrderService;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.context.annotation.Profile;
 import org.springframework.scheduling.TaskScheduler;
@@ -17,6 +18,7 @@ import java.time.Instant;
  */
 @Service
 @Profile("!test")
+@ConditionalOnProperty(name = "ghn.auto-advance.enabled", havingValue = "true")
 public class GhnAutoAdvanceService {
 
     // Long enough for the notification relay, realtime signal and a browser

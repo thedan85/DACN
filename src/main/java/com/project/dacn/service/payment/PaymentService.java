@@ -217,6 +217,7 @@ public class PaymentService {
             case REFUND_REQUIRED -> IpnResult.REFUND_REQUIRED;
             case NOT_FOUND -> IpnResult.ORDER_NOT_FOUND;
             case AMOUNT_MISMATCH -> IpnResult.AMOUNT_MISMATCH;
+            case SKIPPED -> throw new IllegalStateException("unexpected settlement result for VNPay IPN: SKIPPED");
         };
     }
 

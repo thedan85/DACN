@@ -145,8 +145,15 @@ payment:
     account-no: ${VIETQR_ACCOUNT_NO:}
     account-name: ${VIETQR_ACCOUNT_NAME:}
     webhook-secret: ${VIETQR_WEBHOOK_SECRET:}
+    auto-confirm-enabled: ${VIETQR_AUTO_CONFIRM_ENABLED:false}
+    auto-confirm-delay-seconds: ${VIETQR_AUTO_CONFIRM_DELAY_SECONDS:2}
+    auto-complete-after-ship: ${VIETQR_AUTO_COMPLETE_AFTER_SHIP:true}
     template: ${VIETQR_TEMPLATE:compact2}
     image-base-url: ${VIETQR_IMAGE_BASE_URL:https://img.vietqr.io/image}
+
+ghn:
+  auto-advance:
+    enabled: ${GHN_AUTO_ADVANCE_ENABLED:false}
 
 app:
   inventory:

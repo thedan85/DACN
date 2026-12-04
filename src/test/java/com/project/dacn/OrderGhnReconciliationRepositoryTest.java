@@ -68,6 +68,32 @@ class OrderGhnReconciliationRepositoryTest {
                 NON_TERMINAL, fourth.getId(), PageRequest.of(0, 2))).isEmpty();
     }
 
+    @Test
+    void selectsOnlyDueShippingOrdersForGhnCompletion() {
+        Role role = roleRepository.save(Role.builder().code("ghn-completion").name("R").build());
+        User user = userRepository.save(User.builder()
+                .email("ghn-completion@x.com").passwordHash("h").role(role).build());
+        Customer customer = customerRepository.save(Customer.builder()
+                .user(user).name("C").phone("090").build());
+        java.time.Instant now = java.time.Instant.parse("2026-12-01T10:00:00Z");
+
+        Order due = save(customer, "GHN-DUE", OrderStatus.SHIPPING);
+        due.setGhnCompletionDueAt(now.minusSeconds(1));
+        orderRepository.saveAndFlush(due);
+        Order later = save(customer, "GHN-LATER", OrderStatus.SHIPPING);
+        later.setGhnCompletionDueAt(now.plusSeconds(1));
+        orderRepository.saveAndFlush(later);
+        Order confirmed = save(customer, "GHN-CONFIRMED", OrderStatus.CONFIRMED);
+        confirmed.setGhnCompletionDueAt(now.minusSeconds(1));
+        orderRepository.saveAndFlush(confirmed);
+
+        assertThat(orderRepository
+                .findByStatusAndGhnCompletionDueAtLessThanEqualAndGhnOrderCodeIsNotNullOrderByIdAsc(
+                        OrderStatus.SHIPPING, now, PageRequest.of(0, 10)))
+                .extracting(Order::getGhnOrderCode)
+                .containsExactly("GHN-DUE");
+    }
+
     private Order save(Customer customer, String ghnCode, OrderStatus status) {
         return orderRepository.saveAndFlush(Order.builder()
                 .customer(customer).status(status).ghnOrderCode(ghnCode)

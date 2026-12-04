@@ -86,6 +86,17 @@ class OrderNotificationPolicyTest {
     }
 
     @Test
+    void syntheticShippingDisplayWindowDoesNotSendCustomerNotice() {
+        OrderEvent event = OrderEvent.create(ORDER_SHIPPED, "ORD_1", 1, OCCURRED, 42L,
+                OrderStatus.SHIPPING, PaymentStatus.PENDING, COD, new BigDecimal("10.00"),
+                null, "t2-corr", OrderEvent.GHN_STATUS_DISPLAY_WINDOW_ENTRY_POINT);
+
+        assertThat(policy.channels(event).customerInApp()).isFalse();
+        assertThat(policy.channels(event).customerEmail()).isFalse();
+        assertThat(policy.channels(event).companyInApp()).isTrue();
+    }
+
+    @Test
     void customerEmailMatrix() {
         for (OrderEventType type : List.of(ORDER_PLACED, ORDER_CONFIRMED, ORDER_REJECTED,
                 ORDER_EXPIRED, PAYMENT_FAILED, ORDER_SHIPPED, ORDER_REFUNDED)) {
